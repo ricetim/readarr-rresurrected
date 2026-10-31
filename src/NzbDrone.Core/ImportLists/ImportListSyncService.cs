@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
@@ -117,23 +118,31 @@ namespace NzbDrone.Core.ImportLists
 
                 var importList = _importListFactory.Get(report.ImportListId);
 
-                if (report.Book.IsNotNullOrWhiteSpace() || report.EditionGoodreadsId.IsNotNullOrWhiteSpace())
+                // One item the metadata service can't look up must not stop the rest of the list
+                try
                 {
-                    if (report.EditionGoodreadsId.IsNullOrWhiteSpace() || report.AuthorGoodreadsId.IsNullOrWhiteSpace() || report.BookGoodreadsId.IsNullOrWhiteSpace())
+                    if (report.Book.IsNotNullOrWhiteSpace() || report.EditionGoodreadsId.IsNotNullOrWhiteSpace())
                     {
-                        MapBookReport(report);
-                    }
+                        if (report.EditionGoodreadsId.IsNullOrWhiteSpace() || report.AuthorGoodreadsId.IsNullOrWhiteSpace() || report.BookGoodreadsId.IsNullOrWhiteSpace())
+                        {
+                            MapBookReport(report);
+                        }
 
-                    ProcessBookReport(importList, report, listExclusions, booksToAdd, authorsToAdd);
+                        ProcessBookReport(importList, report, listExclusions, booksToAdd, authorsToAdd);
+                    }
+                    else if (report.Author.IsNotNullOrWhiteSpace() || report.AuthorGoodreadsId.IsNotNullOrWhiteSpace())
+                    {
+                        if (report.AuthorGoodreadsId.IsNullOrWhiteSpace())
+                        {
+                            MapAuthorReport(report);
+                        }
+
+                        ProcessAuthorReport(importList, report, listExclusions, authorsToAdd);
+                    }
                 }
-                else if (report.Author.IsNotNullOrWhiteSpace() || report.AuthorGoodreadsId.IsNotNullOrWhiteSpace())
+                catch (Exception e)
                 {
-                    if (report.AuthorGoodreadsId.IsNullOrWhiteSpace())
-                    {
-                        MapAuthorReport(report);
-                    }
-
-                    ProcessAuthorReport(importList, report, listExclusions, authorsToAdd);
+                    _logger.Warn(e, "Couldn't process list item {0} - {1}, skipping it", report.Author, report.Book);
                 }
             }
 
@@ -198,7 +207,7 @@ namespace NzbDrone.Core.ImportLists
 
                 report.BookGoodreadsId = mappedBook.Item2.ForeignBookId;
                 report.Book = mappedBook.Item2.Title;
-                report.AuthorGoodreadsId = mappedBook.Item3.First().ForeignAuthorId;
+                report.AuthorGoodreadsId = mappedBook.Item1;
             }
             else
             {

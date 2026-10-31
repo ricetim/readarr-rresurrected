@@ -1,15 +1,19 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using FizzWare.NBuilder;
+using FluentAssertions;
 using Moq;
 using NUnit.Framework;
 using NzbDrone.Core.Books;
 using NzbDrone.Core.ImportLists;
 using NzbDrone.Core.ImportLists.Exclusions;
 using NzbDrone.Core.MetadataSource;
+using NzbDrone.Core.MetadataSource.BookInfo;
 using NzbDrone.Core.MetadataSource.Goodreads;
 using NzbDrone.Core.Parser.Model;
 using NzbDrone.Core.Test.Framework;
+using NzbDrone.Test.Common;
 
 namespace NzbDrone.Core.Test.ImportListTests
 {
@@ -353,6 +357,53 @@ namespace NzbDrone.Core.Test.ImportListTests
 
             Mocker.GetMock<IImportListExclusionService>()
                 .Verify(v => v.All(), Times.Never);
+        }
+
+        private static ImportListItemInfo WorkOnlyItem(string bookId, string title)
+        {
+            return new ImportListItemInfo { Book = title, BookGoodreadsId = bookId };
+        }
+
+        private void GivenWork(string bookId, string authorId, params string[] authorIds)
+        {
+            Mocker.GetMock<IProvideBookInfo>()
+                .Setup(v => v.GetBookInfo(bookId))
+                .Returns(Tuple.Create(authorId,
+                                      new Book { ForeignBookId = bookId, Title = "Book " + bookId },
+                                      authorIds.Select(a => new AuthorMetadata { ForeignAuthorId = a, Name = "Author " + a }).ToList()));
+        }
+
+        [Test]
+        public void should_map_a_work_only_item_to_the_author_readarr_files_it_under()
+        {
+            // Good Omens: the metadata lists Gaiman first, but the most-rated edition credits Pratchett
+            _importListReports.Clear();
+            _importListReports.Add(WorkOnlyItem("4110990", "Good Omens"));
+            GivenWork("4110990", "1654", "1221698", "1654");
+
+            Subject.Execute(new ImportListSyncCommand());
+
+            _importListReports.Single().AuthorGoodreadsId.Should().Be("1654");
+        }
+
+        [Test]
+        public void should_carry_on_past_a_list_item_whose_lookup_fails()
+        {
+            _importListReports.Clear();
+            _importListReports.Add(WorkOnlyItem("111", "Fails"));
+            _importListReports.Add(WorkOnlyItem("222", "Works"));
+
+            Mocker.GetMock<IProvideBookInfo>()
+                .Setup(v => v.GetBookInfo("111"))
+                .Throws(new BookInfoException("Unexpected response fetching book data (HTTP 502)"));
+            GivenWork("222", "22", "22");
+
+            Subject.Execute(new ImportListSyncCommand());
+
+            Mocker.GetMock<IAddBookService>()
+                .Verify(v => v.AddBooks(It.Is<List<Book>>(l => l.Single().ForeignBookId == "222"), false));
+
+            ExceptionVerification.IgnoreWarns();
         }
     }
 }
