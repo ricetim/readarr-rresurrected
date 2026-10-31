@@ -7,6 +7,7 @@ using NzbDrone.Common.Disk;
 using NzbDrone.Common.EnvironmentInfo;
 using NzbDrone.Core.Test.Framework;
 using SixLabors.ImageSharp;
+using SixLabors.ImageSharp.PixelFormats;
 
 namespace NzbDrone.Core.Test.MediaCoverTests
 {
@@ -46,6 +47,43 @@ namespace NzbDrone.Core.Test.MediaCoverTests
                 image.Height.Should().Be(170);
                 image.Width.Should().Be(170);
             }
+        }
+
+        [Test]
+        public void should_resize_jpeg()
+        {
+            var mainFile = Path.Combine(TempFolder, "cover.jpg");
+            var resizedFile = Path.Combine(TempFolder, "cover-250.jpg");
+
+            using (var image = new Image<Rgba32>(500, 800))
+            {
+                image.SaveAsJpeg(mainFile);
+            }
+
+            Subject.Resize(mainFile, resizedFile, 250);
+
+            using (var resized = Image.Load(resizedFile))
+            {
+                resized.Height.Should().Be(250);
+            }
+        }
+
+        [Test]
+        public void should_not_decode_tiff()
+        {
+            // Covers are JPEG, PNG, WebP or GIF; ImageSharp 3.1's TIFF decoders have unfixed
+            // advisories, so a cover in any other format is refused rather than decoded
+            var mainFile = Path.Combine(TempFolder, "cover.jpg");
+            var resizedFile = Path.Combine(TempFolder, "cover-250.jpg");
+
+            using (var image = new Image<Rgba32>(50, 80))
+            {
+                image.SaveAsTiff(mainFile);
+            }
+
+            Assert.Throws<UnknownImageFormatException>(() => Subject.Resize(mainFile, resizedFile, 250));
+
+            File.Exists(resizedFile).Should().BeFalse();
         }
 
         [Test]
