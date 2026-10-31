@@ -323,8 +323,15 @@ namespace NzbDrone.Core.MediaFiles.BookImport.Manual
                     var edition = _editionService.GetEditionByForeignEditionId(file.ForeignEditionId);
                     if (edition == null)
                     {
-                        var tuple = _bookInfo.GetBookInfo(book.ForeignBookId);
-                        edition = tuple.Item2.Editions.Value.SingleOrDefault(x => x.ForeignEditionId == file.ForeignEditionId);
+                        try
+                        {
+                            var tuple = _bookInfo.GetBookInfo(book.ForeignBookId, file.ForeignEditionId);
+                            edition = tuple.Item2.Editions.Value.SingleOrDefault(x => x.ForeignEditionId == file.ForeignEditionId);
+                        }
+                        catch (Exception e)
+                        {
+                            _logger.Warn(e, "Couldn't look up edition {0} of {1}", file.ForeignEditionId, book);
+                        }
                     }
 
                     var fileRootFolder = _rootFolderService.GetBestRootFolder(file.Path);
@@ -348,7 +355,12 @@ namespace NzbDrone.Core.MediaFiles.BookImport.Manual
                     };
 
                     var importDecision = new ImportDecision<LocalBook>(localTrack);
-                    if (_rootFolderService.GetBestRootFolder(author.Path) == null)
+                    if (edition == null)
+                    {
+                        _logger.Warn("Edition {0} of {1} was not found, skipping import of {2}", file.ForeignEditionId, book, file.Path);
+                        importDecision.Reject(new Rejection($"Edition {file.ForeignEditionId} was not found"));
+                    }
+                    else if (_rootFolderService.GetBestRootFolder(author.Path) == null)
                     {
                         _logger.Warn($"Destination author folder {author.Path} not in a Root Folder, skipping import");
                         importDecision.Reject(new Rejection($"Destination author folder {author.Path} is not in a Root Folder"));

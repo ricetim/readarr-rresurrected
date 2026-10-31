@@ -6,6 +6,8 @@ and mocked GoodreadsClient. No SQLite or cache_module involved.
 from __future__ import annotations
 
 import importlib
+import json
+import re
 import time
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -485,11 +487,18 @@ async def test_work_refuses_to_hydrate_a_different_work(work_client):
 
 
 @pytest.mark.asyncio
-async def test_work_returns_404_when_editions_page_has_no_book_links(work_client):
+@pytest.mark.parametrize("status,body", [
+    (200, "<html><body>Sign in to Goodreads</body></html>"),
+    (200, ""),
+    (202, ""),  # bot mitigation
+])
+async def test_work_reports_a_page_without_editions_as_an_upstream_failure(work_client, status, body):
+    """Every editions page links its work's best book; a page without one is a challenge or
+    throttle page, and must not tell Readarr the book was removed from Goodreads."""
     client, app_module = work_client
     with respx.mock:
         respx.get(f"{XML_BASE}/work/editions/{WORK_ID}").mock(
-            return_value=httpx.Response(200, text="<html><body>No editions</body></html>")
+            return_value=httpx.Response(status, text=body)
         )
         graphql = respx.post(GRAPHQL_URL).mock(
             return_value=httpx.Response(200, json={"data": {}})
@@ -498,8 +507,8 @@ async def test_work_returns_404_when_editions_page_has_no_book_links(work_client
 
         response = await client.get(f"/work/{WORK_ID}")
 
-        assert response.status_code == 404
-        assert not graphql.called  # no edition id → no needless GraphQL call
+        assert response.status_code >= 500
+        assert not graphql.called
         await gr.close()
 
 
@@ -550,3 +559,158 @@ async def test_work_reports_upstream_failures_rather_than_not_found(work_client,
         assert response.status_code != 404
         assert response.status_code >= 500
         await gr.close()
+
+
+# ---------------------------------------------------------------------------
+# Co-authored works: editions credit different primary authors
+# ---------------------------------------------------------------------------
+
+CO_AUTHOR_ID = 1654
+
+
+def _credited_to(node: dict, author_id: int, name: str) -> dict:
+    node = dict(node)
+    node["primaryContributorEdge"] = {"node": {"legacyId": author_id, "name": name}}
+    return node
+
+
+def _readarr_author_id(work: dict) -> int:
+    """The author Readarr files a work under (BookInfoProxy.GetAuthorId)."""
+    books = sorted(work["Books"], key=lambda b: (b.get("RatingCount") or 0) * (b.get("AverageRating") or 0), reverse=True)
+    return next(b["Contributors"][0]["ForeignId"] for b in books if b.get("Contributors"))
+
+
+@pytest.mark.asyncio
+async def test_work_lists_the_author_readarr_files_it_under(work_client):
+    """Good Omens: the edition Goodreads leads with credits Gaiman, the most-rated one Pratchett."""
+    client, app_module = work_client
+    pratchett = _credited_to(_edition_node(SECOND_EDITION_ID, "Kindle Edition", ratings=900000), CO_AUTHOR_ID, "Terry Pratchett")
+    with respx.mock:
+        respx.get(f"{XML_BASE}/work/editions/{WORK_ID}").mock(
+            return_value=httpx.Response(200, text=EDITION_PAGE_HTML)
+        )
+        respx.post(GRAPHQL_URL).mock(
+            return_value=httpx.Response(200, json={"data": {"q0": _book_response(WORK_ID, [pratchett])}})
+        )
+        gr = await _install_real_client(app_module)
+
+        response = await client.get(f"/work/{WORK_ID}")
+        await gr.close()
+
+    payload = response.json()
+    authors = {a["ForeignId"]: a["Name"] for a in payload["Authors"]}
+    assert _readarr_author_id(payload) == CO_AUTHOR_ID
+    assert authors == {AUTHOR_ID: "Jonathan Yanez", CO_AUTHOR_ID: "Terry Pratchett"}
+
+
+@pytest.mark.asyncio
+async def test_book_bulk_lists_every_author_its_works_credit(app_and_client):
+    """Search mapping fails outright when a work's author is missing from Authors."""
+    client, mock_gr = app_and_client
+    hit = _book_response(WORK_ID, [_credited_to(_edition_node(SECOND_EDITION_ID, "Kindle Edition", ratings=900000), CO_AUTHOR_ID, "Terry Pratchett")])
+    mock_gr.batch_graphql = AsyncMock(return_value=[hit])
+
+    response = await client.get(f"/book/bulk?id={EDITION_ID}")
+
+    data = response.json()
+    authors = {a["ForeignId"]: a["Name"] for a in data["Authors"]}
+    assert _readarr_author_id(data["Works"][0]) in authors
+    assert authors[CO_AUTHOR_ID] == "Terry Pratchett"
+
+
+# ---------------------------------------------------------------------------
+# GET /work/{id}?edition=: the edition Readarr asked for survives dedup
+# ---------------------------------------------------------------------------
+
+def _graphql_by_edition(responses: dict[int, dict | None]):
+    """Answer each batched GetBook alias from responses, keyed by edition id."""
+    def respond(request):
+        query = json.loads(request.content)["query"]
+        data = {}
+        for alias, lid in re.findall(r"(q\d+): getBookByLegacyId\(legacyId: (\d+)\)", query):
+            data[alias] = responses.get(int(lid))
+        return httpx.Response(200, json={"data": data})
+    return respond
+
+
+@pytest.mark.asyncio
+async def test_work_includes_the_requested_edition_dedup_would_drop(work_client):
+    client, app_module = work_client
+    # Same format and language as the seed but fewer ratings, so dedup keeps only the seed
+    rare = _edition_node(SECOND_EDITION_ID, "Kindle Edition", ratings=3)
+    rare_book = dict(rare, work={"legacyId": WORK_ID})
+    with respx.mock:
+        respx.get(f"{XML_BASE}/work/editions/{WORK_ID}").mock(
+            return_value=httpx.Response(200, text=EDITION_PAGE_HTML)
+        )
+        graphql = respx.post(GRAPHQL_URL).mock(side_effect=_graphql_by_edition({
+            EDITION_ID: _book_response(WORK_ID, [rare]),
+            SECOND_EDITION_ID: rare_book,
+        }))
+        gr = await _install_real_client(app_module)
+
+        response = await client.get(f"/work/{WORK_ID}?edition={SECOND_EDITION_ID}")
+        await gr.close()
+
+    assert response.status_code == 200
+    assert {b["ForeignId"] for b in response.json()["Books"]} == {EDITION_ID, SECOND_EDITION_ID}
+    assert graphql.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_work_ignores_a_requested_edition_of_another_work(work_client):
+    client, app_module = work_client
+    stranger = dict(_edition_node(SECOND_EDITION_ID, "Kindle Edition", ratings=3), work={"legacyId": 999})
+    with respx.mock:
+        respx.get(f"{XML_BASE}/work/editions/{WORK_ID}").mock(
+            return_value=httpx.Response(200, text=EDITION_PAGE_HTML)
+        )
+        respx.post(GRAPHQL_URL).mock(side_effect=_graphql_by_edition({
+            EDITION_ID: _book_response(WORK_ID),
+            SECOND_EDITION_ID: stranger,
+        }))
+        gr = await _install_real_client(app_module)
+
+        response = await client.get(f"/work/{WORK_ID}?edition={SECOND_EDITION_ID}")
+        await gr.close()
+
+    assert [b["ForeignId"] for b in response.json()["Books"]] == [EDITION_ID]
+
+
+@pytest.mark.asyncio
+async def test_work_fetches_nothing_extra_when_the_requested_edition_is_there(work_client):
+    client, app_module = work_client
+    with respx.mock:
+        respx.get(f"{XML_BASE}/work/editions/{WORK_ID}").mock(
+            return_value=httpx.Response(200, text=EDITION_PAGE_HTML)
+        )
+        graphql = respx.post(GRAPHQL_URL).mock(side_effect=_graphql_by_edition({EDITION_ID: _book_response(WORK_ID)}))
+        gr = await _install_real_client(app_module)
+
+        response = await client.get(f"/work/{WORK_ID}?edition={EDITION_ID}")
+        await gr.close()
+
+    assert response.status_code == 200
+    assert graphql.call_count == 1
+
+
+@pytest.mark.asyncio
+async def test_work_series_link_the_work(work_client):
+    """Readarr links a book to a series through the series' LinkItems; listed twice, once."""
+    client, app_module = work_client
+    book = _book_response(WORK_ID)
+    entry = {"series": {"webUrl": "https://www.goodreads.com/series/45175-discworld", "title": "Discworld"}, "seriesPlacement": "1"}
+    book["bookSeries"] = [entry, entry, {"series": {"webUrl": "", "title": "No id"}, "seriesPlacement": ""}]
+    with respx.mock:
+        respx.get(f"{XML_BASE}/work/editions/{WORK_ID}").mock(
+            return_value=httpx.Response(200, text=EDITION_PAGE_HTML)
+        )
+        respx.post(GRAPHQL_URL).mock(return_value=httpx.Response(200, json={"data": {"q0": book}}))
+        gr = await _install_real_client(app_module)
+
+        response = await client.get(f"/work/{WORK_ID}")
+        await gr.close()
+
+    series = response.json()["Series"]
+    assert [s["ForeignId"] for s in series] == [45175]
+    assert [(li["ForeignWorkId"], li["PositionInSeries"]) for li in series[0]["LinkItems"]] == [(WORK_ID, "1")]

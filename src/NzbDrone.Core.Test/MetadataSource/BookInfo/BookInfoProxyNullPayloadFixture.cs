@@ -116,7 +116,8 @@ namespace NzbDrone.Core.Test.MetadataSource.BookInfo
 
             var result = Subject.GetBookInfo("1");
 
-            result.Item1.Should().Be("0");
+            // No edition credits anyone, so the work's own author is used
+            result.Item1.Should().Be("100");
             result.Item2.ForeignBookId.Should().Be("1");
         }
 

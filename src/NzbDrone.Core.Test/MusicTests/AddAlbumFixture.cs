@@ -43,7 +43,7 @@ namespace NzbDrone.Core.Test.MusicTests
                 .Build();
 
             Mocker.GetMock<IProvideBookInfo>()
-                .Setup(s => s.GetBookInfo(bookId))
+                .Setup(s => s.GetBookInfo(bookId, It.IsAny<string>()))
                 .Returns(Tuple.Create(_fakeAuthor.Metadata.Value.ForeignAuthorId,
                                       _fakeBook,
                                       new List<AuthorMetadata> { _fakeAuthor.Metadata.Value }));
@@ -94,10 +94,37 @@ namespace NzbDrone.Core.Test.MusicTests
         }
 
         [Test]
-        public void should_monitor_the_metadata_choice_if_the_requested_edition_is_not_returned()
+        public void should_ask_the_metadata_for_the_requested_edition()
         {
-            // An import list can ask for any edition; bookinfo returns one per format and language
-            var newBook = BookToAdd("rare-edition", "book", "author");
+            var newBook = BookToAdd("edition", "book", "author");
+
+            GivenValidBook("book", "edition");
+            GivenValidPath();
+
+            Subject.AddBook(newBook);
+
+            Mocker.GetMock<IProvideBookInfo>().Verify(s => s.GetBookInfo("book", "edition"), Times.Once());
+        }
+
+        [Test]
+        public void should_not_add_another_edition_in_place_of_the_requested_one()
+        {
+            // An import list naming a translation must not get the most popular edition instead
+            var newBook = BookToAdd("translation", "book", "author");
+
+            GivenValidBook("book", "popular-edition");
+            GivenValidPath();
+
+            Assert.Throws<ValidationException>(() => Subject.AddBook(newBook));
+            ExceptionVerification.ExpectedErrors(1);
+        }
+
+        [Test]
+        public void should_monitor_the_metadata_choice_when_no_edition_is_requested()
+        {
+            // Import list items can name only the work
+            var newBook = BookToAdd("edition", "book", "author");
+            newBook.Editions = new List<Edition>();
 
             GivenValidBook("book", "popular-edition");
             GivenValidPath();
@@ -106,6 +133,7 @@ namespace NzbDrone.Core.Test.MusicTests
 
             book.Editions.Value.Should().ContainSingle(x => x.Monitored)
                 .Which.ForeignEditionId.Should().Be("popular-edition");
+            Mocker.GetMock<IProvideBookInfo>().Verify(s => s.GetBookInfo("book", null), Times.Once());
         }
 
         [Test]
@@ -114,7 +142,7 @@ namespace NzbDrone.Core.Test.MusicTests
             var newBook = BookToAdd("edition", "book", "author");
 
             Mocker.GetMock<IProvideBookInfo>()
-                  .Setup(s => s.GetBookInfo("book"))
+                  .Setup(s => s.GetBookInfo("book", It.IsAny<string>()))
                   .Throws(new BookNotFoundException("edition"));
 
             Assert.Throws<ValidationException>(() => Subject.AddBook(newBook));

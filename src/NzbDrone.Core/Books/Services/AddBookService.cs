@@ -103,12 +103,13 @@ namespace NzbDrone.Core.Books
 
         private Book AddSkyhookData(Book newBook)
         {
-            var editionId = newBook.Editions.Value.Single(x => x.Monitored).ForeignEditionId;
+            // An import list item can name only the work, and then has no edition
+            var editionId = newBook.Editions.Value.SingleOrDefault(x => x.Monitored)?.ForeignEditionId;
 
             Tuple<string, Book, List<AuthorMetadata>> tuple = null;
             try
             {
-                tuple = _bookInfo.GetBookInfo(newBook.ForeignBookId);
+                tuple = _bookInfo.GetBookInfo(newBook.ForeignBookId, editionId);
             }
             catch (BookNotFoundException)
             {
@@ -125,20 +126,24 @@ namespace NzbDrone.Core.Books
 
             newBook.Editions = tuple.Item2.Editions.Value;
 
-            // The metadata keeps one edition per format and language, so an import list can ask
-            // for one it doesn't return; the edition the metadata monitors is kept then
-            var requested = newBook.Editions.Value.SingleOrDefault(x => x.ForeignEditionId == editionId);
-            if (requested != null)
+            // Without a requested edition, the one the metadata monitors is kept. A requested
+            // edition is never swapped for another, which could be in another language.
+            if (editionId != null)
             {
+                var requested = newBook.Editions.Value.SingleOrDefault(x => x.ForeignEditionId == editionId);
+
+                if (requested == null)
+                {
+                    _logger.Error("Edition {0} is not one of the editions of book {1}", editionId, newBook.ForeignBookId);
+
+                    throw new ValidationException(new List<ValidationFailure>
+                                                  {
+                                                      new ValidationFailure("ForeignEditionId", "This edition was not found among the book's editions", editionId)
+                                                  });
+                }
+
                 newBook.Editions.Value.ForEach(x => x.Monitored = false);
                 requested.Monitored = true;
-            }
-            else
-            {
-                _logger.Debug("Edition {0} of book {1} not found, monitoring {2} instead",
-                    editionId,
-                    newBook.ForeignBookId,
-                    newBook.Editions.Value.SingleOrDefault(x => x.Monitored)?.ForeignEditionId);
             }
 
             var metadata = tuple.Item3.FirstOrDefault(x => x.ForeignAuthorId == tuple.Item1);

@@ -272,7 +272,7 @@ def map_book(gql_book: dict, author_foreign_id: int) -> dict:
         "ReleaseDateRaw": release_date_raw,
         "EditionInformation": "",
         "Description": gql_book.get("description") or "",
-        "Contributors": [{"ForeignId": contrib_id, "Role": "Author"}],
+        "Contributors": [{"ForeignId": contrib_id, "Role": "Author", "Name": contrib_node.get("name") or ""}],
     }
 
 
@@ -335,6 +335,8 @@ def map_work(gql_book: dict, editions: list[dict], author_foreign_id: int) -> di
 
     release_date, release_date_raw = _parse_date(work_details.get("publicationTime"))
 
+    books = dedup_editions(editions)
+
     return {
         "ForeignId": work.get("legacyId", 0),
         "KCA": work.get("id", ""),
@@ -347,9 +349,30 @@ def map_work(gql_book: dict, editions: list[dict], author_foreign_id: int) -> di
         "Genres": genres,
         "Series": series_links,
         "RelatedWorks": [],
-        "Authors": [{"ForeignId": author_foreign_id, "Name": "", "KCA": ""}],
-        "Books": dedup_editions(editions),
+        "Authors": _work_authors(author_foreign_id, editions, books),
+        "Books": books,
     }
+
+
+def _work_authors(author_foreign_id: int, editions: list[dict], books: list[dict]) -> list[dict]:
+    """The work's authors: the one it was fetched for, then every author its editions credit.
+
+    Readarr files a work under the primary author of its most-rated edition, which for a
+    co-authored book need not be the author it was fetched for, and fails to map a work
+    whose author isn't listed.
+    """
+    names = {
+        c["ForeignId"]: c.get("Name") or ""
+        for e in editions
+        for c in e.get("Contributors") or []
+        if c.get("Name")
+    }
+    ids = [author_foreign_id] + [c["ForeignId"] for b in books for c in b.get("Contributors") or []]
+    return [
+        {"ForeignId": i, "Name": names.get(i, ""), "KCA": ""}
+        for i in dict.fromkeys(ids)
+        if i
+    ] or [{"ForeignId": author_foreign_id, "Name": "", "KCA": ""}]
 
 
 # ---------------------------------------------------------------------------
@@ -657,13 +680,16 @@ class GoodreadsClient:
             "LinkItems": link_items,
         }
 
-    async def get_work(self, work_legacy_id: int) -> Optional[dict]:
+    async def get_work(self, work_legacy_id: int, edition_id: Optional[int] = None) -> Optional[dict]:
         """Build a WorkResource for a work legacy id, or None if Goodreads has no such work.
 
         There is no work-by-legacyId query, so one edition id is read from the work's
         public editions page and hydrated. Work and book ids share one numeric space,
         so the result is only accepted if the edition's work is the one asked for.
         Upstream failures raise, so callers can tell them from a missing work.
+
+        edition_id is an edition the caller needs, such as one a user picked: it is
+        added when dedup_editions left it out, if it belongs to the work.
         """
         await self._rate_limiter.acquire()
         page = await self._client.get(
@@ -675,10 +701,11 @@ class GoodreadsClient:
             return None
         page.raise_for_status()
 
-        m = re.search(r"/book/show/(\d+)", page.text)
+        # Every editions page links the work's best book. Anything else, such as the empty
+        # 202 Goodreads sends as bot mitigation or a sign-in page, is a failure, not a missing work.
+        m = re.search(r"/book/show/(\d+)", page.text) if page.status_code == 200 else None
         if not m:
-            logger.warning("work %s: no editions found", work_legacy_id)
-            return None
+            raise RuntimeError(f"Goodreads returned HTTP {page.status_code} without editions for work {work_legacy_id}")
 
         books = await self.batch_graphql([int(m.group(1))])
         if not books:
@@ -694,8 +721,19 @@ class GoodreadsClient:
         inline = [e["node"] for e in (work.get("editions") or {}).get("edges", []) if e.get("node")]
         editions = [map_book(gql_book, author_id)] + [map_book(e, author_id) for e in inline]
         payload = map_work(gql_book, editions, author_id)
-        # map_work leaves the name to the author payload; here this is the only source
-        payload["Authors"][0]["Name"] = author.get("name") or ""
+        # As the work's own payload, its Series are what Readarr links the book through, so
+        # they need LinkItems, as in an author payload
+        payload["Series"] = _build_series({payload["ForeignId"]: payload})
+
+        if edition_id and edition_id not in {b["ForeignId"] for b in payload["Books"]}:
+            extra = await self.batch_graphql([edition_id])
+            if extra and (extra[0].get("work") or {}).get("legacyId") == work_legacy_id:
+                requested = map_book(extra[0], author_id)
+                payload["Books"].append(requested)
+                payload["Authors"] = _work_authors(author_id, editions + [requested], payload["Books"])
+            else:
+                logger.warning("work %s: requested edition %s is not one of its editions", work_legacy_id, edition_id)
+
         return payload
 
     async def get_editions_page(

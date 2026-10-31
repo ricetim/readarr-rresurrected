@@ -219,9 +219,9 @@ async def delete_author_cache(author_id: int):
 
 
 @app.get("/work/{work_id}")
-async def get_work(work_id: int):
+async def get_work(work_id: int, edition: Optional[int] = Query(default=None)):
     try:
-        payload = await goodreads_client.get_work(work_id)
+        payload = await goodreads_client.get_work(work_id, edition)
     except Exception as exc:
         raise _upstream_error(exc, f"fetching work {work_id}") from exc
     if not payload:
@@ -259,10 +259,11 @@ async def get_book_bulk(id: list[int] = Query(default=[])):
         work_dict = map_work(gql_book, all_editions, author_id)
         works.append(work_dict)
 
-        if author_id and author_id not in author_ids:
-            author_ids.add(author_id)
-            name = (contrib_edge.get("node") or {}).get("name") or ""
-            authors.append({"ForeignId": author_id, "Name": name, "KCA": ""})
+        # Every author a work credits, so Readarr finds the one it files the work under
+        for author in work_dict["Authors"]:
+            if author["ForeignId"] and author["ForeignId"] not in author_ids:
+                author_ids.add(author["ForeignId"])
+                authors.append(author)
 
     return {"Works": works, "Series": [], "Authors": authors}
 

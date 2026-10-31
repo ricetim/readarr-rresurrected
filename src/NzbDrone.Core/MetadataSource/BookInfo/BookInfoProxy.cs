@@ -104,9 +104,14 @@ namespace NzbDrone.Core.MetadataSource.BookInfo
 
         public Tuple<string, Book, List<AuthorMetadata>> GetBookInfo(string foreignBookId)
         {
+            return GetBookInfo(foreignBookId, null);
+        }
+
+        public Tuple<string, Book, List<AuthorMetadata>> GetBookInfo(string foreignBookId, string foreignEditionId)
+        {
             try
             {
-                return PollBook(foreignBookId);
+                return PollBook(foreignBookId, foreignEditionId);
             }
             catch (BookInfoException e)
             {
@@ -424,7 +429,7 @@ namespace NzbDrone.Core.MetadataSource.BookInfo
             }
             else if (type == "work")
             {
-                var tuple = PollBook(newId);
+                var tuple = PollBook(newId, id.ToString());
 
                 book = tuple.Item2;
                 authors = tuple.Item3;
@@ -512,6 +517,7 @@ namespace NzbDrone.Core.MetadataSource.BookInfo
             Normalize(resource.Series);
 
             var authors = resource.Authors.Select(MapAuthorMetadata).ToDictionary(x => x.ForeignAuthorId, x => x);
+            resource.Series = DistinctSeries(resource.Series);
             var series = resource.Series.Select(MapSeries).ToList();
 
             var sanitizedWorks = SanitizeWorks(resource.Works ?? new List<WorkResource>(), _logger);
@@ -662,15 +668,21 @@ namespace NzbDrone.Core.MetadataSource.BookInfo
             }
         }
 
-        private Tuple<string, Book, List<AuthorMetadata>> PollBook(string foreignBookId)
+        private Tuple<string, Book, List<AuthorMetadata>> PollBook(string foreignBookId, string foreignEditionId)
         {
             WorkResource resource = null;
 
             for (var i = 0; i < 60; i++)
             {
-                var httpRequest = _requestBuilder.GetRequestBuilder().Create()
-                    .SetSegment("route", $"work/{foreignBookId}")
-                    .Build();
+                var builder = _requestBuilder.GetRequestBuilder().Create()
+                    .SetSegment("route", $"work/{foreignBookId}");
+
+                if (foreignEditionId.IsNotNullOrWhiteSpace())
+                {
+                    builder.AddQueryParam("edition", foreignEditionId);
+                }
+
+                var httpRequest = builder.Build();
 
                 httpRequest.SuppressHttpError = true;
 
@@ -754,6 +766,14 @@ namespace NzbDrone.Core.MetadataSource.BookInfo
             var authorId = GetAuthorId(resource).ToString();
             var metadata = resource.Authors.Select(MapAuthorMetadata).ToList();
 
+            // A metadata server may list only the author the work was fetched for, not the one
+            // its most-rated edition credits; without that author's details the book can't be added
+            if (metadata.All(x => x.ForeignAuthorId != authorId))
+            {
+                authorId = metadata.First().ForeignAuthorId;
+            }
+
+            resource.Series = DistinctSeries(resource.Series);
             var series = resource.Series.Select(MapSeries).ToList();
             MapSeriesLinks(series, new List<Book> { book }, resource.Series);
 
@@ -824,6 +844,7 @@ namespace NzbDrone.Core.MetadataSource.BookInfo
 
             books.ForEach(x => x.AuthorMetadata = metadata);
 
+            resource.Series = DistinctSeries(resource.Series);
             var series = resource.Series.Select(MapSeries).ToList();
 
             MapSeriesLinks(series, books, resource.Series);
@@ -1032,6 +1053,12 @@ namespace NzbDrone.Core.MetadataSource.BookInfo
 
                 Normalize(work.Series);
             }
+        }
+
+        // A series can be listed twice, or without an id; either breaks the series mapping
+        private static List<SeriesResource> DistinctSeries(List<SeriesResource> series)
+        {
+            return series.Where(x => x.ForeignId != 0).DistinctBy(x => x.ForeignId).ToList();
         }
 
         private static void Normalize(List<SeriesResource> series)
