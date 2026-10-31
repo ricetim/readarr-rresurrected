@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using FizzWare.NBuilder;
 using Moq;
@@ -182,7 +183,9 @@ namespace NzbDrone.Core.Test.MusicTests
         public void should_log_error_but_not_delete_if_author_not_found_and_author_has_no_files()
         {
             // Goodreads answers "not found" for authors it still has, so a lookup that fails
-            // once must not remove an author the user added
+            // must not remove an author that has been refreshed before
+            _author.LastInfoSync = DateTime.UtcNow.AddDays(-10);
+
             Subject.Execute(new RefreshAuthorCommand(_author.Id));
 
             Mocker.GetMock<IAuthorService>()
@@ -191,7 +194,25 @@ namespace NzbDrone.Core.Test.MusicTests
             Mocker.GetMock<IAuthorService>()
                 .Verify(v => v.DeleteAuthor(It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<bool>()), Times.Never());
 
+            ExceptionVerification.ExpectedErrors(2);
+        }
+
+        [Test]
+        public void should_delete_a_new_author_that_is_not_found()
+        {
+            // Adding an author doesn't check its id, so the first refresh is the only cleanup
+            _author.LastInfoSync = null;
+
+            Mocker.GetMock<IAuthorService>()
+                .Setup(x => x.DeleteAuthor(It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<bool>()));
+
+            Subject.Execute(new RefreshAuthorCommand(_author.Id));
+
+            Mocker.GetMock<IAuthorService>()
+                .Verify(v => v.DeleteAuthor(It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<bool>()), Times.Once());
+
             ExceptionVerification.ExpectedErrors(1);
+            ExceptionVerification.ExpectedWarns(1);
         }
 
         [Test]
@@ -208,7 +229,7 @@ namespace NzbDrone.Core.Test.MusicTests
             Mocker.GetMock<IAuthorService>()
                 .Verify(v => v.DeleteAuthor(It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<bool>()), Times.Never());
 
-            ExceptionVerification.ExpectedErrors(1);
+            ExceptionVerification.ExpectedErrors(2);
         }
 
         [Test]

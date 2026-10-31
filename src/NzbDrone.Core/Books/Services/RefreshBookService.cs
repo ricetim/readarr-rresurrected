@@ -88,12 +88,6 @@ namespace NzbDrone.Core.Books
                 _logger.Error($"Could not find book with id {book.ForeignBookId}");
                 return null;
             }
-            catch (Exception e)
-            {
-                // A failed lookup must not end the refresh of the rest of the author's books
-                _logger.Warn(e, "Couldn't get book {0} from the metadata service, keeping it as it is", book);
-                return null;
-            }
 
             // The book stays with the author it is filed under. The metadata can credit a
             // co-authored book to either author depending on which edition is most rated, and
@@ -139,13 +133,24 @@ namespace NzbDrone.Core.Books
 
                 // Books the author's payload never lists would otherwise be looked up on every
                 // refresh, which forces a refresh of every book
-                if (!_checkIfBookShouldBeRefreshed.ShouldRefresh(local))
+                if (local.LastInfoSync > DateTime.UtcNow.AddHours(-12))
                 {
                     result.SkipSilently = true;
                     return result;
                 }
 
-                data = GetSkyhookData(local);
+                try
+                {
+                    data = GetSkyhookData(local);
+                }
+                catch (Exception e)
+                {
+                    // One failed lookup must not end the refresh of the rest of the author's books
+                    _logger.Warn(e, "Couldn't get book {0} from the metadata service, keeping it as it is", local);
+                    result.SkipSilently = true;
+                    return result;
+                }
+
                 if (data == null)
                 {
                     return result;
@@ -309,6 +314,38 @@ namespace NzbDrone.Core.Books
             local.Book = entity;
 
             remote.UseDbFieldsFrom(local);
+        }
+
+        protected override void ProcessChildren(Book entity, SortedChildren children)
+        {
+            // The metadata lists one edition per format and language, so the edition the user
+            // monitors or added the book with, or one with files, is often missing from it.
+            // Deleting it would swap the user's choice and leave its files unlinked.
+            if (!children.Deleted.Any())
+            {
+                return;
+            }
+
+            var editionsWithFiles = _mediaFileService.GetFilesByBook(entity.Id).Select(x => x.EditionId).ToHashSet();
+            var keep = children.Deleted.Where(x => x.Monitored || x.ManualAdd || editionsWithFiles.Contains(x.Id)).ToList();
+
+            if (!keep.Any())
+            {
+                return;
+            }
+
+            _logger.Debug("Keeping {0} editions of {1} the metadata no longer lists", keep.Count, entity);
+
+            children.Deleted = children.Deleted.Except(keep).ToList();
+            children.UpToDate.AddRange(keep);
+
+            // The edition kept for the user stays the monitored one
+            if (keep.Any(x => x.Monitored))
+            {
+                children.Added.ForEach(x => x.Monitored = false);
+                children.Updated.ForEach(x => x.Monitored = false);
+                children.UpToDate.Where(x => !keep.Contains(x)).ToList().ForEach(x => x.Monitored = false);
+            }
         }
 
         protected override void AddChildren(List<Edition> children)

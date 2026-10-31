@@ -1,11 +1,13 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using FluentAssertions;
 using Moq;
 using NUnit.Framework;
 using NzbDrone.Core.Books;
 using NzbDrone.Core.Books.Commands;
 using NzbDrone.Core.Exceptions;
+using NzbDrone.Core.MediaFiles;
 using NzbDrone.Core.MetadataSource;
 using NzbDrone.Core.MetadataSource.BookInfo;
 using NzbDrone.Core.Test.Framework;
@@ -90,10 +92,6 @@ namespace NzbDrone.Core.Test.Books
                   .Setup(s => s.FindById(authorForeignId))
                   .Returns(author);
 
-            Mocker.GetMock<ICheckIfBookShouldBeRefreshed>()
-                  .Setup(s => s.ShouldRefresh(It.IsAny<Book>()))
-                  .Returns<Book>(b => b.LastInfoSync < DateTime.UtcNow.AddHours(-12));
-
             Mocker.GetMock<IEditionService>()
                   .Setup(s => s.GetEditionsForRefresh(It.IsAny<int>(), It.IsAny<List<string>>()))
                   .Returns(new List<Edition>());
@@ -161,6 +159,33 @@ namespace NzbDrone.Core.Test.Books
             Assert.DoesNotThrow(() => Subject.RefreshBookInfo(book, new List<Book>(), CompletePayloadWithout(), false));
         }
 
+        [TestCase(null)]
+        [TestCase(48)]
+        public void missing_book_not_refreshed_in_12_hours_should_be_looked_up(int? hoursAgo)
+        {
+            // Books added from search or a list have never been synced
+            var book = GivenLocalBookOfAuthor("1221698");
+            book.LastInfoSync = hoursAgo.HasValue ? DateTime.UtcNow.AddHours(-hoursAgo.Value) : null;
+            GivenWorkCreditedTo("1221698");
+
+            Subject.RefreshBookInfo(book, new List<Book>(), CompletePayloadWithout(), false);
+
+            Mocker.GetMock<IProvideBookInfo>().Verify(s => s.GetBookInfo("4110990"), Times.Once());
+        }
+
+        [Test]
+        public void refreshing_a_book_should_fail_when_the_metadata_service_fails()
+        {
+            // The user's own refresh should show the failure, not complete as if nothing was wrong
+            var book = GivenLocalBookOfAuthor("1221698");
+
+            Mocker.GetMock<IProvideBookInfo>()
+                  .Setup(s => s.GetBookInfo("4110990"))
+                  .Throws(new BookInfoException("Unexpected response fetching book data (HTTP 502)"));
+
+            Assert.Throws<BookInfoException>(() => Subject.RefreshBookInfo(book));
+        }
+
         [Test]
         public void missing_book_refreshed_recently_should_not_be_looked_up_again()
         {
@@ -171,6 +196,48 @@ namespace NzbDrone.Core.Test.Books
             Subject.RefreshBookInfo(book, new List<Book>(), CompletePayloadWithout(), false);
 
             Mocker.GetMock<IProvideBookInfo>().Verify(s => s.GetBookInfo(It.IsAny<string>()), Times.Never());
+        }
+
+        [Test]
+        public void refresh_should_keep_editions_the_user_chose_or_has_files_for()
+        {
+            // The metadata lists one edition per format and language, so the edition a user added
+            // the book with, or imported a file as, is often missing from it
+            var book = GivenLocalBookOfAuthor("1221698");
+            var chosen = new Edition { Id = 11, ForeignEditionId = "chosen", BookId = 3, Monitored = true, ManualAdd = true };
+            var withFile = new Edition { Id = 12, ForeignEditionId = "with-file", BookId = 3 };
+            var gone = new Edition { Id = 13, ForeignEditionId = "gone", BookId = 3 };
+
+            Mocker.GetMock<IEditionService>()
+                  .Setup(s => s.GetEditionsForRefresh(3, It.IsAny<List<string>>()))
+                  .Returns(new List<Edition> { chosen, withFile, gone });
+            Mocker.GetMock<IMediaFileService>()
+                  .Setup(s => s.GetFilesByBook(3))
+                  .Returns(new List<BookFile> { new BookFile { EditionId = 12 } });
+
+            var remote = new Book
+            {
+                ForeignBookId = "4110990",
+                Title = "Good Omens",
+                AuthorMetadata = book.AuthorMetadata.Value,
+                Editions = new List<Edition> { new Edition { ForeignEditionId = "popular", Title = "Good Omens", Monitored = true } }
+            };
+
+            List<Edition> deleted = null;
+            List<Edition> added = null;
+            Mocker.GetMock<IRefreshEditionService>()
+                  .Setup(s => s.RefreshEditionInfo(It.IsAny<List<Edition>>(), It.IsAny<List<Edition>>(), It.IsAny<List<Tuple<Edition, Edition>>>(), It.IsAny<List<Edition>>(), It.IsAny<List<Edition>>(), It.IsAny<List<Edition>>(), It.IsAny<bool>()))
+                  .Callback<List<Edition>, List<Edition>, List<Tuple<Edition, Edition>>, List<Edition>, List<Edition>, List<Edition>, bool>((a, u, m, d, t, r, f) =>
+                  {
+                      added = a;
+                      deleted = d;
+                  });
+
+            Subject.RefreshBookInfo(book, new List<Book> { remote }, new Author { Books = new List<Book> { remote } }, false);
+
+            deleted.Select(x => x.ForeignEditionId).Should().Equal("gone");
+            chosen.Monitored.Should().BeTrue();
+            added.Should().ContainSingle().Which.Monitored.Should().BeFalse();
         }
     }
 }

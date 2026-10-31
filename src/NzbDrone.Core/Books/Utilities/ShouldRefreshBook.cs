@@ -19,6 +19,12 @@ namespace NzbDrone.Core.Books
 
         public bool ShouldRefresh(Book book)
         {
+            if (!book.LastInfoSync.HasValue)
+            {
+                _logger.Trace("Book {0} has never been refreshed, should refresh.", book.Title);
+                return true;
+            }
+
             if (book.LastInfoSync < DateTime.UtcNow.AddDays(-60))
             {
                 _logger.Trace("Book {0} last updated more than 60 days ago, should refresh.", book.Title);

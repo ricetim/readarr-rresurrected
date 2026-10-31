@@ -38,6 +38,7 @@ namespace NzbDrone.Core.Books
         private readonly IRefreshSeriesService _refreshSeriesService;
         private readonly IEventAggregator _eventAggregator;
         private readonly IManageCommandQueue _commandQueueManager;
+        private readonly IMediaFileService _mediaFileService;
         private readonly IHistoryService _historyService;
         private readonly IRootFolderService _rootFolderService;
         private readonly ICheckIfAuthorShouldBeRefreshed _checkIfAuthorShouldBeRefreshed;
@@ -55,6 +56,7 @@ namespace NzbDrone.Core.Books
                                     IRefreshSeriesService refreshSeriesService,
                                     IEventAggregator eventAggregator,
                                     IManageCommandQueue commandQueueManager,
+                                    IMediaFileService mediaFileService,
                                     IHistoryService historyService,
                                     IRootFolderService rootFolderService,
                                     ICheckIfAuthorShouldBeRefreshed checkIfAuthorShouldBeRefreshed,
@@ -72,6 +74,7 @@ namespace NzbDrone.Core.Books
             _refreshSeriesService = refreshSeriesService;
             _eventAggregator = eventAggregator;
             _commandQueueManager = commandQueueManager;
+            _mediaFileService = mediaFileService;
             _historyService = historyService;
             _rootFolderService = rootFolderService;
             _checkIfAuthorShouldBeRefreshed = checkIfAuthorShouldBeRefreshed;
@@ -110,9 +113,10 @@ namespace NzbDrone.Core.Books
 
         protected override bool ShouldDelete(Author local)
         {
-            // Goodreads answers "not found" for authors it still has, so the user removes
-            // authors, never a refresh
-            return false;
+            // Goodreads answers "not found" for authors it still has, so an author refreshed
+            // before is kept. Adding one doesn't check its id, so a new author that isn't found
+            // is removed rather than left empty and never refreshed again.
+            return !local.LastInfoSync.HasValue && !_mediaFileService.GetFilesByAuthor(local.Id).Any();
         }
 
         protected override void LogProgress(Author local)
@@ -364,14 +368,13 @@ namespace NzbDrone.Core.Books
                 {
                     _logger.ProgressInfo("Fetching book list for {0}…", author.Name);
                     var data = GetSkyhookData(author.ForeignAuthorId);
+                    updated |= RefreshEntityInfo(author, null, data, true, false, null);
 
-                    // Not found upstream, already logged; the author is kept as it is
+                    // Not found upstream: already logged, and the author kept or removed
                     if (data == null)
                     {
                         continue;
                     }
-
-                    updated |= RefreshEntityInfo(author, null, data, true, false, null);
 
                     // bookinfo returns partial data while background pagination is in progress.
                     // Poll until complete, writing only the delta each iteration so we don't
@@ -480,11 +483,7 @@ namespace NzbDrone.Core.Books
                         {
                             LogProgress(author);
                             var data = GetSkyhookData(author.ForeignAuthorId);
-
-                            if (data != null)
-                            {
-                                updated |= RefreshEntityInfo(author, null, data, manualTrigger, false, message.LastStartTime);
-                            }
+                            updated |= RefreshEntityInfo(author, null, data, manualTrigger, false, message.LastStartTime);
                         }
                         catch (Exception e)
                         {

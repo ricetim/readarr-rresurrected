@@ -46,6 +46,15 @@ namespace NzbDrone.Core.Test.MusicTests
         }
 
         [Test]
+        public void should_return_true_if_book_was_never_refreshed()
+        {
+            // Adding a book doesn't sync it
+            _book.LastInfoSync = null;
+
+            Subject.ShouldRefresh(_book).Should().BeTrue();
+        }
+
+        [Test]
         public void should_return_false_if_book_last_refreshed_less_than_12_hours_ago()
         {
             GivenBookLastRefreshedRecently();

@@ -68,6 +68,16 @@ namespace NzbDrone.Core.Test.MusicTests
         }
 
         [Test]
+        public void should_return_true_if_author_was_never_refreshed()
+        {
+            // An author whose first refresh failed would otherwise never be refreshed on schedule
+            GivenAuthorIsEnded();
+            _author.LastInfoSync = null;
+
+            Subject.ShouldRefresh(_author).Should().BeTrue();
+        }
+
+        [Test]
         public void should_return_true_if_running_author_last_refreshed_more_than_24_hours_ago()
         {
             GivenAuthorLastRefreshedThreeDaysAgo();
