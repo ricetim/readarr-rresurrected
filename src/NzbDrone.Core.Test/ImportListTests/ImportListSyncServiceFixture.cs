@@ -6,6 +6,7 @@ using FluentAssertions;
 using Moq;
 using NUnit.Framework;
 using NzbDrone.Core.Books;
+using NzbDrone.Core.Exceptions;
 using NzbDrone.Core.ImportLists;
 using NzbDrone.Core.ImportLists.Exclusions;
 using NzbDrone.Core.MetadataSource;
@@ -426,6 +427,27 @@ namespace NzbDrone.Core.Test.ImportListTests
 
             ExceptionVerification.IgnoreWarns();
             ExceptionVerification.ExpectedErrors(1);
+        }
+
+        [Test]
+        public void should_carry_on_past_items_that_fail_on_their_own()
+        {
+            // Items the metadata no longer has fail every sync; stopping at them would block the rest for good
+            _importListReports.Clear();
+            for (var i = 1; i <= 5; i++)
+            {
+                _importListReports.Add(WorkOnlyItem(i.ToString(), "Book " + i));
+            }
+
+            Mocker.GetMock<IProvideBookInfo>()
+                .Setup(v => v.GetBookInfo(It.IsAny<string>()))
+                .Throws(new BookNotFoundException("gone"));
+
+            Subject.Execute(new ImportListSyncCommand());
+
+            Mocker.GetMock<IProvideBookInfo>().Verify(v => v.GetBookInfo(It.IsAny<string>()), Times.Exactly(5));
+
+            ExceptionVerification.IgnoreWarns();
         }
     }
 }

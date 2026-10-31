@@ -7,6 +7,7 @@ using NLog;
 using NzbDrone.Core.Exceptions;
 using NzbDrone.Core.ImportLists.Exclusions;
 using NzbDrone.Core.MetadataSource;
+using NzbDrone.Core.RootFolders;
 
 namespace NzbDrone.Core.Books
 {
@@ -23,6 +24,7 @@ namespace NzbDrone.Core.Books
         private readonly IBookService _bookService;
         private readonly IProvideBookInfo _bookInfo;
         private readonly IImportListExclusionService _importListExclusionService;
+        private readonly IRootFolderService _rootFolderService;
         private readonly Logger _logger;
 
         public AddBookService(IAuthorService authorService,
@@ -30,6 +32,7 @@ namespace NzbDrone.Core.Books
                                IBookService bookService,
                                IProvideBookInfo bookInfo,
                                IImportListExclusionService importListExclusionService,
+                               IRootFolderService rootFolderService,
                                Logger logger)
         {
             _authorService = authorService;
@@ -37,6 +40,7 @@ namespace NzbDrone.Core.Books
             _bookService = bookService;
             _bookInfo = bookInfo;
             _importListExclusionService = importListExclusionService;
+            _rootFolderService = rootFolderService;
             _logger = logger;
         }
 
@@ -69,20 +73,35 @@ namespace NzbDrone.Core.Books
                 var author = requested;
 
                 // The metadata can file the book under a co-author of the author it was asked for
-                // with. Add that author with the same settings rather than renaming the requested
-                // one, which an import list has already added.
+                // with. Add that author alongside the requested one rather than renaming it, which
+                // an import list has already added, monitoring only this book: nobody asked for
+                // the rest of theirs.
                 if (requested.Id != 0 || requested.Metadata.Value?.ForeignAuthorId != book.AuthorMetadata.Value.ForeignAuthorId)
                 {
+                    var options = new AddAuthorOptions
+                    {
+                        Monitor = MonitorTypes.None,
+                        Monitored = requested.Monitored,
+                        SearchForMissingBooks = false
+                    };
+
+                    if (book.Monitored)
+                    {
+                        options.BooksToMonitor.Add(book.ForeignBookId);
+                    }
+
                     author = new Author
                     {
                         Metadata = book.AuthorMetadata.Value,
                         Monitored = requested.Monitored,
-                        MonitorNewItems = requested.MonitorNewItems,
+                        MonitorNewItems = NewItemMonitorTypes.None,
                         QualityProfileId = requested.QualityProfileId,
                         MetadataProfileId = requested.MetadataProfileId,
-                        RootFolderPath = requested.RootFolderPath,
+
+                        // An author from the library has a Path, not a RootFolderPath
+                        RootFolderPath = requested.RootFolderPath ?? _rootFolderService.GetBestRootFolderPath(requested.Path),
                         Tags = requested.Tags,
-                        AddOptions = requested.AddOptions
+                        AddOptions = options
                     };
                 }
 

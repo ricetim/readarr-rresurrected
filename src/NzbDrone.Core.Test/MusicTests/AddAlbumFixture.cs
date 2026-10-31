@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using FizzWare.NBuilder;
 using FluentAssertions;
 using FluentValidation;
@@ -9,6 +10,7 @@ using NzbDrone.Core.Books;
 using NzbDrone.Core.Exceptions;
 using NzbDrone.Core.MetadataSource;
 using NzbDrone.Core.Organizer;
+using NzbDrone.Core.RootFolders;
 using NzbDrone.Core.Test.Framework;
 using NzbDrone.Test.Common;
 
@@ -155,6 +157,54 @@ namespace NzbDrone.Core.Test.MusicTests
                                                            a.Metadata.Value.ForeignAuthorId == _fakeAuthor.Metadata.Value.ForeignAuthorId &&
                                                            a.QualityProfileId == 3 &&
                                                            a.RootFolderPath == "/books"),
+                                         false), Times.Once());
+        }
+
+        [Test]
+        public void should_add_the_metadata_author_into_the_requested_ones_root_folder_when_that_one_is_in_the_library()
+        {
+            // An author loaded from the library has no RootFolderPath, only a Path
+            var newBook = BookToAdd("edition", "book", "1221698");
+            newBook.Author = new Author { Id = 7, Path = "/books/Neil Gaiman", Metadata = new AuthorMetadata { ForeignAuthorId = "1221698", Name = "Neil Gaiman" } };
+
+            Mocker.GetMock<IRootFolderService>()
+                .Setup(s => s.GetBestRootFolderPath("/books/Neil Gaiman"))
+                .Returns("/books");
+
+            GivenValidBook("book", "edition");
+            GivenValidPath();
+
+            Subject.AddBook(newBook);
+
+            Mocker.GetMock<IAddAuthorService>()
+                .Verify(s => s.AddAuthor(It.Is<Author>(a => a.RootFolderPath == "/books"), false), Times.Once());
+        }
+
+        [Test]
+        public void should_monitor_only_the_requested_book_of_an_author_nobody_asked_for()
+        {
+            // An import list that monitors and searches its authors' whole bibliographies named Gaiman, not Pratchett
+            var newBook = BookToAdd("edition", "book", "1221698");
+            newBook.Monitored = true;
+            newBook.Author = new Author
+            {
+                Id = 7,
+                RootFolderPath = "/books",
+                Monitored = true,
+                MonitorNewItems = NewItemMonitorTypes.All,
+                Metadata = new AuthorMetadata { ForeignAuthorId = "1221698", Name = "Neil Gaiman" },
+                AddOptions = new AddAuthorOptions { Monitor = MonitorTypes.All, SearchForMissingBooks = true }
+            };
+
+            GivenValidBook("book", "edition");
+            GivenValidPath();
+
+            var added = Subject.AddBook(newBook);
+
+            Mocker.GetMock<IAddAuthorService>()
+                .Verify(s => s.AddAuthor(It.Is<Author>(a => a.MonitorNewItems == NewItemMonitorTypes.None &&
+                                                           !a.AddOptions.SearchForMissingBooks &&
+                                                           a.AddOptions.BooksToMonitor.SequenceEqual(new[] { added.ForeignBookId })),
                                          false), Times.Once());
         }
 

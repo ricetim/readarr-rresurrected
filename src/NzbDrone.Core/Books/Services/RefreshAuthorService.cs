@@ -114,9 +114,12 @@ namespace NzbDrone.Core.Books
         protected override bool ShouldDelete(Author local)
         {
             // Goodreads answers "not found" for authors it still has, so an author refreshed
-            // before is kept. Adding one doesn't check its id, so a new author that isn't found
-            // is removed rather than left empty and never refreshed again.
-            return !local.LastInfoSync.HasValue && !_mediaFileService.GetFilesByAuthor(local.Id).Any();
+            // before is kept. Adding one doesn't check its id, so a new, empty author that isn't
+            // found is removed rather than left and never refreshed again. One with books, such
+            // as a co-author added along with a book, is kept with them.
+            return !local.LastInfoSync.HasValue &&
+                   !_mediaFileService.GetFilesByAuthor(local.Id).Any() &&
+                   !_bookService.GetBooksByAuthor(local.Id).Any();
         }
 
         protected override void LogProgress(Author local)
@@ -361,6 +364,7 @@ namespace NzbDrone.Core.Books
         {
             var updated = false;
             var authors = _authorService.GetAuthors(authorIds);
+            var deleted = new List<int>();
 
             foreach (var author in authors)
             {
@@ -368,6 +372,12 @@ namespace NzbDrone.Core.Books
                 {
                     _logger.ProgressInfo("Fetching book list for {0}…", author.Name);
                     var data = GetSkyhookData(author.ForeignAuthorId);
+
+                    if (data == null && ShouldDelete(author))
+                    {
+                        deleted.Add(author.Id);
+                    }
+
                     updated |= RefreshEntityInfo(author, null, data, true, false, null);
 
                     // Not found upstream: already logged, and the author kept or removed
@@ -425,7 +435,13 @@ namespace NzbDrone.Core.Books
                 }
             }
 
-            Rescan(authorIds, isNew, trigger, updated);
+            // Looking up a deleted author for the rescan would fail the command
+            var remaining = authorIds.Except(deleted).ToList();
+
+            if (remaining.Any() || !authorIds.Any())
+            {
+                Rescan(remaining, isNew, trigger, updated);
+            }
         }
 
         public void Execute(BulkRefreshAuthorCommand message)
@@ -483,6 +499,12 @@ namespace NzbDrone.Core.Books
                         {
                             LogProgress(author);
                             var data = GetSkyhookData(author.ForeignAuthorId);
+
+                            if (data == null && ShouldDelete(author))
+                            {
+                                authorIds.Remove(author.Id);
+                            }
+
                             updated |= RefreshEntityInfo(author, null, data, manualTrigger, false, message.LastStartTime);
                         }
                         catch (Exception e)

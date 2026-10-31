@@ -2,8 +2,11 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
+using System.Net;
+using System.Threading.Tasks;
 using NLog;
 using NzbDrone.Common.Extensions;
+using NzbDrone.Common.Http;
 using NzbDrone.Common.Instrumentation.Extensions;
 using NzbDrone.Core.Books;
 using NzbDrone.Core.Books.Commands;
@@ -13,6 +16,7 @@ using NzbDrone.Core.IndexerSearch;
 using NzbDrone.Core.Messaging.Commands;
 using NzbDrone.Core.Messaging.Events;
 using NzbDrone.Core.MetadataSource;
+using NzbDrone.Core.MetadataSource.BookInfo;
 using NzbDrone.Core.MetadataSource.Goodreads;
 using NzbDrone.Core.Parser.Model;
 
@@ -147,7 +151,14 @@ namespace NzbDrone.Core.ImportLists
                 {
                     _logger.Warn(e, "Couldn't process list item {0} - {1}, skipping it", report.Author, report.Book);
 
-                    // Several in a row means the metadata service is unavailable, not a bad item
+                    // Several outages in a row mean the metadata service is unavailable. Items that
+                    // fail on their own, such as one the metadata no longer has, don't count, or
+                    // they would stop every sync at the same place.
+                    if (!IsOutage(e))
+                    {
+                        continue;
+                    }
+
                     if (++failuresInARow == 3)
                     {
                         _logger.Error("Stopping the list sync after {0} items in a row failed; the rest are tried on the next sync", failuresInARow);
@@ -170,6 +181,16 @@ namespace NzbDrone.Core.ImportLists
             }
 
             return processed;
+        }
+
+        private static bool IsOutage(Exception e)
+        {
+            return e is BookInfoException ||
+                   (e is HttpException http && http.Response.StatusCode != HttpStatusCode.NotFound) ||
+                   e is System.Net.WebException ||
+                   e is System.Net.Http.HttpRequestException ||
+                   e is TaskCanceledException ||
+                   e is TimeoutException;
         }
 
         private void MapBookReport(ImportListItemInfo report)

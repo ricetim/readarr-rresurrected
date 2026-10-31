@@ -208,9 +208,12 @@ namespace NzbDrone.Core.Test.Books
             var withFile = new Edition { Id = 12, ForeignEditionId = "with-file", BookId = 3 };
             var gone = new Edition { Id = 13, ForeignEditionId = "gone", BookId = 3 };
 
+            // A second monitored edition, still listed, as a database can hold
+            var alsoMonitored = new Edition { Id = 14, ForeignEditionId = "listed", BookId = 3, Title = "Good Omens", Monitored = true };
+
             Mocker.GetMock<IEditionService>()
                   .Setup(s => s.GetEditionsForRefresh(3, It.IsAny<List<string>>()))
-                  .Returns(new List<Edition> { chosen, withFile, gone });
+                  .Returns(new List<Edition> { chosen, withFile, gone, alsoMonitored });
             Mocker.GetMock<IMediaFileService>()
                   .Setup(s => s.GetFilesByBook(3))
                   .Returns(new List<BookFile> { new BookFile { EditionId = 12 } });
@@ -220,16 +223,22 @@ namespace NzbDrone.Core.Test.Books
                 ForeignBookId = "4110990",
                 Title = "Good Omens",
                 AuthorMetadata = book.AuthorMetadata.Value,
-                Editions = new List<Edition> { new Edition { ForeignEditionId = "popular", Title = "Good Omens", Monitored = true } }
+                Editions = new List<Edition>
+                {
+                    new Edition { ForeignEditionId = "popular", Title = "Good Omens", Monitored = true },
+                    new Edition { ForeignEditionId = "listed", Title = "Good Omens" }
+                }
             };
 
             List<Edition> deleted = null;
             List<Edition> added = null;
+            List<Edition> updated = null;
             Mocker.GetMock<IRefreshEditionService>()
                   .Setup(s => s.RefreshEditionInfo(It.IsAny<List<Edition>>(), It.IsAny<List<Edition>>(), It.IsAny<List<Tuple<Edition, Edition>>>(), It.IsAny<List<Edition>>(), It.IsAny<List<Edition>>(), It.IsAny<List<Edition>>(), It.IsAny<bool>()))
                   .Callback<List<Edition>, List<Edition>, List<Tuple<Edition, Edition>>, List<Edition>, List<Edition>, List<Edition>, bool>((a, u, m, d, t, r, f) =>
                   {
                       added = a;
+                      updated = u;
                       deleted = d;
                   });
 
@@ -238,6 +247,7 @@ namespace NzbDrone.Core.Test.Books
             deleted.Select(x => x.ForeignEditionId).Should().Equal("gone");
             chosen.Monitored.Should().BeTrue();
             added.Should().ContainSingle().Which.Monitored.Should().BeFalse();
+            updated.Should().ContainSingle(x => x.ForeignEditionId == "listed").Which.Monitored.Should().BeFalse();
         }
     }
 }

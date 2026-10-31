@@ -11,6 +11,8 @@ using NzbDrone.Core.Exceptions;
 using NzbDrone.Core.History;
 using NzbDrone.Core.ImportLists.Exclusions;
 using NzbDrone.Core.MediaFiles;
+using NzbDrone.Core.MediaFiles.Commands;
+using NzbDrone.Core.Messaging.Commands;
 using NzbDrone.Core.MetadataSource;
 using NzbDrone.Core.Profiles.Metadata;
 using NzbDrone.Core.RootFolders;
@@ -205,14 +207,39 @@ namespace NzbDrone.Core.Test.MusicTests
 
             Mocker.GetMock<IAuthorService>()
                 .Setup(x => x.DeleteAuthor(It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<bool>()));
+            Mocker.GetMock<IBookService>(MockBehavior.Strict)
+                .Setup(x => x.GetBooksByAuthor(_author.Id))
+                .Returns(new List<Book>());
 
-            Subject.Execute(new RefreshAuthorCommand(_author.Id));
+            Subject.Execute(new RefreshAuthorCommand(_author.Id, true));
 
             Mocker.GetMock<IAuthorService>()
                 .Verify(v => v.DeleteAuthor(It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<bool>()), Times.Once());
 
+            // Rescanning the deleted author would fail the command
+            Mocker.GetMock<IManageCommandQueue>()
+                .Verify(v => v.Push(It.IsAny<RescanFoldersCommand>(), It.IsAny<CommandPriority>(), It.IsAny<CommandTrigger>()), Times.Never());
+
             ExceptionVerification.ExpectedErrors(1);
             ExceptionVerification.ExpectedWarns(1);
+        }
+
+        [Test]
+        public void should_not_delete_a_never_synced_author_that_has_books()
+        {
+            // A co-author added along with a book: deleting it would delete the book the user asked for
+            _author.LastInfoSync = null;
+
+            Mocker.GetMock<IBookService>(MockBehavior.Strict)
+                .Setup(x => x.GetBooksByAuthor(_author.Id))
+                .Returns(new List<Book> { _book1 });
+
+            Subject.Execute(new RefreshAuthorCommand(_author.Id));
+
+            Mocker.GetMock<IAuthorService>()
+                .Verify(v => v.DeleteAuthor(It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<bool>()), Times.Never());
+
+            ExceptionVerification.ExpectedErrors(2);
         }
 
         [Test]

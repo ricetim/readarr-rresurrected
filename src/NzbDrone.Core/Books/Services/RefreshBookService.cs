@@ -339,12 +339,17 @@ namespace NzbDrone.Core.Books
             children.Deleted = children.Deleted.Except(keep).ToList();
             children.UpToDate.AddRange(keep);
 
-            // The edition kept for the user stays the monitored one
+            // The edition kept for the user stays the monitored one. Unmonitored editions that
+            // are otherwise up to date move to Updated, so the change is saved.
             if (keep.Any(x => x.Monitored))
             {
                 children.Added.ForEach(x => x.Monitored = false);
                 children.Updated.ForEach(x => x.Monitored = false);
-                children.UpToDate.Where(x => !keep.Contains(x)).ToList().ForEach(x => x.Monitored = false);
+
+                var unmonitor = children.UpToDate.Where(x => x.Monitored && !keep.Contains(x)).ToList();
+                unmonitor.ForEach(x => x.Monitored = false);
+                children.UpToDate = children.UpToDate.Except(unmonitor).ToList();
+                children.Updated.AddRange(unmonitor);
             }
         }
 
