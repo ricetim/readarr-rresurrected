@@ -714,3 +714,43 @@ async def test_work_series_link_the_work(work_client):
     series = response.json()["Series"]
     assert [s["ForeignId"] for s in series] == [45175]
     assert [(li["ForeignWorkId"], li["PositionInSeries"]) for li in series[0]["LinkItems"]] == [(WORK_ID, "1")]
+
+
+# ---------------------------------------------------------------------------
+# A background completion that fails, e.g. Goodreads blocking with a 403
+# ---------------------------------------------------------------------------
+
+@pytest.mark.asyncio
+async def test_failed_background_completion_is_reported_once_then_retried(app_and_client):
+    """Serving the last partial payload forever left Readarr waiting out each refresh and the
+    author's remaining books missing until a restart."""
+    client, mock_gr = app_and_client
+    import app as app_module
+
+    mock_gr.complete_author_background = AsyncMock(side_effect=RuntimeError("Client error '403 Forbidden'"))
+
+    first = await client.get("/author/3389")  # fast path; the background task runs and fails
+    assert first.status_code == 200 and first.json()["Partial"] is True
+
+    reported = await client.get("/author/3389")
+    assert reported.status_code == 502
+    assert "403" in reported.json()["detail"]
+
+    mock_gr.complete_author_background = AsyncMock(return_value={"ForeignId": 3389, "Name": "C.S. Lewis", "Works": [], "Series": []})
+    retried = await client.get("/author/3389")
+    assert retried.status_code == 200
+    assert mock_gr.fetch_author_fast_path.await_count == 2
+
+
+@pytest.mark.asyncio
+async def test_expired_pending_payload_is_not_served(app_and_client):
+    client, mock_gr = app_and_client
+    import app as app_module
+
+    stale = {"ForeignId": 3389, "Name": "C.S. Lewis", "Works": [], "Series": [], "Partial": True}
+    app_module._pending_complete[3389] = (stale, time.monotonic() - 1)
+
+    response = await client.get("/author/3389")
+
+    assert response.status_code == 200
+    assert len(response.json()["Works"]) == 1  # fresh fast path, not the stale payload

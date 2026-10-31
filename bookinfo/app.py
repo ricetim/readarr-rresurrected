@@ -27,6 +27,8 @@ PENDING_TTL = 2 * 3600  # 2 hours in seconds
 goodreads_client: Optional[GoodreadsClient] = None
 _pending_complete: dict[int, tuple[dict, float]] = {}
 _background_in_progress: set[int] = set()
+# Background completions that failed, by author, reported to the next request for that author
+_failed_background: dict[int, str] = {}
 
 
 def _setup_file_logging() -> None:
@@ -125,11 +127,20 @@ async def author_changed():
 async def get_author(author_id: int, background_tasks: BackgroundTasks, kca: str = Query(default="")):
     # Return any pending data (partial or complete). Only pop when Partial=False so
     # Readarr can poll and see incremental progress as each page is fetched.
+    # A failed background completion is reported once: Readarr ends that refresh, keeping the
+    # partial data without deleting anything, and the next refresh starts a fresh fetch.
+    failure = _failed_background.pop(author_id, None)
+    if failure:
+        raise HTTPException(status_code=502, detail=f"Fetching the rest of author {author_id}'s books failed: {failure}")
+
     if author_id in _pending_complete:
-        data, _deadline = _pending_complete[author_id]
-        if not data.get("Partial", False):
+        data, deadline = _pending_complete[author_id]
+        if deadline < time.monotonic():
             _pending_complete.pop(author_id)
-        return data
+        else:
+            if not data.get("Partial", False):
+                _pending_complete.pop(author_id)
+            return data
 
     author_name = ""
     author_image_url = ""
@@ -200,6 +211,8 @@ async def get_author(author_id: int, background_tasks: BackgroundTasks, kca: str
                 _pending_complete.pop(aid, None)
         except Exception as exc:
             logger.warning("Background completion failed for author %d: %s", author_id, exc)
+            _pending_complete.pop(author_id, None)
+            _failed_background[author_id] = str(exc)
         finally:
             _background_in_progress.discard(author_id)
 
@@ -219,6 +232,7 @@ async def get_author(author_id: int, background_tasks: BackgroundTasks, kca: str
 async def delete_author_cache(author_id: int):
     """Remove any pending completed data for this author."""
     _pending_complete.pop(author_id, None)
+    _failed_background.pop(author_id, None)
     return Response(status_code=204)
 
 
