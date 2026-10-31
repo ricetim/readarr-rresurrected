@@ -493,8 +493,13 @@ class GoodreadsClient:
         if "errors" in payload:
             if all(e.get("errorType") == "RESOURCE_NOT_FOUND" for e in payload["errors"]):
                 if partial_ok:
-                    logger.debug("GraphQL: not found: %s", [e.get("path") for e in payload["errors"]])
-                    return payload.get("data") or {}
+                    data = dict(payload.get("data") or {})
+                    # A not-found inside an alias leaves that book half-populated; drop it
+                    for e in payload["errors"]:
+                        path = e.get("path") or []
+                        if len(path) > 1:
+                            data[path[0]] = None
+                    return data
                 raise LookupError("Author not found in Goodreads")
             raise RuntimeError(f"GraphQL errors: {payload['errors']}")
         return payload.get("data", {})
@@ -518,10 +523,15 @@ class GoodreadsClient:
             batch_query = _BOOK_FRAGMENT + "{\n" + aliases + "\n}"
             # One edition Goodreads can't find must not lose the rest of the batch
             data = await self._graphql_raw({"query": batch_query}, partial_ok=True)
-            for i in range(len(chunk)):
+            missing = []
+            for i, lid in enumerate(chunk):
                 book_data = data.get(f"q{i}")
                 if book_data:
                     results.append(book_data)
+                else:
+                    missing.append(lid)
+            if missing:
+                logger.info("Goodreads couldn't find %d of %d books: %s", len(missing), len(chunk), missing)
         return results
 
     async def resolve_author_xml(self, author_id: int) -> tuple[str, str, str, str]:
@@ -743,6 +753,11 @@ class GoodreadsClient:
         )
         legacy_ids = [w["legacyId"] for w in works_page if w.get("legacyId")]
         book_results = await batch_books_fn(legacy_ids) if legacy_ids else []
+
+        # Readarr would take an empty page for a complete author with no books, and on a
+        # refresh the books are the only source of the name
+        if legacy_ids and not book_results:
+            raise RuntimeError(f"none of the {len(legacy_ids)} works on author {author_id}'s first page could be fetched")
 
         # If author_kca is unknown, extract it from the contributor node.id in the
         # first GraphQL result — primaryContributorEdge.node.id IS the KCA.

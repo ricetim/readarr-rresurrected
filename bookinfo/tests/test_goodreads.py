@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 import time
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 import httpx
 import pytest
@@ -113,6 +113,20 @@ class TestGraphQLClient:
         )
         client = GoodreadsClient()
         assert await client.batch_graphql([1]) == []
+        await client.close()
+
+    @respx.mock
+    async def test_batch_graphql_drops_a_book_whose_nested_field_was_not_found(self):
+        """A not-found inside an alias leaves a half-populated book; drop it like a missing one."""
+        respx.post(GRAPHQL_URL).mock(
+            return_value=httpx.Response(200, json={
+                "data": {"q0": {"legacyId": 1, "work": {"legacyId": 10}}, "q1": {"legacyId": 2, "work": None}},
+                "errors": [{"path": ["q1", "work"], "errorType": "RESOURCE_NOT_FOUND", "message": "Not found"}],
+            })
+        )
+        client = GoodreadsClient()
+        results = await client.batch_graphql([1, 2])
+        assert [r["legacyId"] for r in results] == [1]
         await client.close()
 
     @respx.mock
@@ -450,6 +464,30 @@ class TestFetchAuthorFastPath:
         assert len(author["Works"]) == 1
         assert author["Works"][0]["ForeignId"] == 24241248
         assert next_token is None  # pageInfo.hasNextPage was False in the mock
+        await client.close()
+
+    @respx.mock
+    async def test_raises_when_none_of_the_first_page_resolves(self):
+        """A refresh sends the stored kca, so the books are the only source of the name: an
+        author whose books all come back not found must not look complete and nameless."""
+        respx.post(GRAPHQL_URL).mock(
+            return_value=httpx.Response(200, json={"data": {"getWorksByContributor": {
+                "edges": [{"node": {"id": "kca://work/v1.W1", "bestBook": {
+                    "legacyId": 42640737,
+                    "primaryContributorEdge": {"role": "Author", "node": {"legacyId": 6949698}},
+                    "secondaryContributorEdges": [],
+                }}}],
+                "pageInfo": {"hasNextPage": False, "nextPageToken": None},
+            }}})
+        )
+        client = GoodreadsClient()
+        with pytest.raises(RuntimeError):
+            await client.fetch_author_fast_path(
+                author_id=6949698,
+                author_name="",
+                author_kca="kca://author/v1.A1",
+                batch_books_fn=AsyncMock(return_value=[]),
+            )
         await client.close()
 
 

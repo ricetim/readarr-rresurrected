@@ -46,6 +46,36 @@ namespace NzbDrone.Core.Test.MusicTests.AuthorRepositoryTests
         }
 
         [Test]
+        public void upsert_many_should_keep_stored_details_a_payload_leaves_out()
+        {
+            // A refresh can bring an author without a name or overview; release matching needs the name
+            var stored = new AuthorMetadata { ForeignAuthorId = "1221698", TitleSlug = "1221698", Name = "Neil Gaiman", SortName = "neil gaiman", NameLastFirst = "Gaiman, Neil", SortNameLastFirst = "gaiman, neil", Overview = "Neil Gaiman is the author of..." };
+            _authorMetadataRepo.UpsertMany(new List<AuthorMetadata> { stored });
+
+            var remote = new AuthorMetadata { ForeignAuthorId = "1221698", TitleSlug = "1221698", Name = "", SortName = "", NameLastFirst = "", SortNameLastFirst = "", Overview = "" };
+            _authorMetadataRepo.UpsertMany(new List<AuthorMetadata> { remote });
+
+            var saved = AllStoredModels.Single();
+            saved.Name.Should().Be("Neil Gaiman");
+            saved.SortName.Should().Be("neil gaiman");
+            saved.Overview.Should().Be("Neil Gaiman is the author of...");
+            remote.Name.Should().Be("Neil Gaiman");
+        }
+
+        [Test]
+        public void upsert_many_should_take_new_details_from_a_payload()
+        {
+            var stored = new AuthorMetadata { ForeignAuthorId = "1221698", TitleSlug = "1221698", Name = "Neil Gaiman", SortName = "neil gaiman", NameLastFirst = "Gaiman, Neil", SortNameLastFirst = "gaiman, neil", Overview = "Old" };
+            _authorMetadataRepo.UpsertMany(new List<AuthorMetadata> { stored });
+
+            _authorMetadataRepo.UpsertMany(new List<AuthorMetadata> { new AuthorMetadata { ForeignAuthorId = "1221698", TitleSlug = "1221698", Name = "Neil Richard Gaiman", SortName = "neil richard gaiman", NameLastFirst = "Gaiman, Neil Richard", SortNameLastFirst = "gaiman, neil richard", Overview = "New" } });
+
+            var saved = AllStoredModels.Single();
+            saved.Name.Should().Be("Neil Richard Gaiman");
+            saved.Overview.Should().Be("New");
+        }
+
+        [Test]
         public void upsert_many_should_upsert_mixed_list_of_old_and_new()
         {
             var clone = _metadataList.Take(5).ToList().JsonClone();

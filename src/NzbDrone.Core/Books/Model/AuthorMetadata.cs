@@ -45,10 +45,15 @@ namespace NzbDrone.Core.Books
         {
             ForeignAuthorId = other.ForeignAuthorId;
             TitleSlug = other.TitleSlug;
-            Name = other.Name;
-            NameLastFirst = other.NameLastFirst;
-            SortName = other.SortName;
-            SortNameLastFirst = other.SortNameLastFirst;
+
+            if (other.Name.IsNotNullOrWhiteSpace())
+            {
+                Name = other.Name;
+                NameLastFirst = other.NameLastFirst;
+                SortName = other.SortName;
+                SortNameLastFirst = other.SortNameLastFirst;
+            }
+
             Aliases = other.Aliases;
             Overview = other.Overview.IsNullOrWhiteSpace() ? Overview : other.Overview;
             Disambiguation = other.Disambiguation;
@@ -62,6 +67,24 @@ namespace NzbDrone.Core.Books
             Genres = other.Genres;
             Ratings = other.Ratings.Votes > 0 ? other.Ratings : Ratings;
             Kca = other.Kca.IsNullOrWhiteSpace() ? Kca : other.Kca;
+        }
+
+        // A payload can leave details out: a refresh brings no overview, and an author whose
+        // books couldn't be fetched no name. Keep what is stored for those, as UseMetadataFrom does.
+        public void KeepStoredDetails(AuthorMetadata stored)
+        {
+            if (Name.IsNullOrWhiteSpace())
+            {
+                Name = stored.Name;
+                NameLastFirst = stored.NameLastFirst;
+                SortName = stored.SortName;
+                SortNameLastFirst = stored.SortNameLastFirst;
+            }
+
+            Overview = Overview.IsNullOrWhiteSpace() ? stored.Overview : Overview;
+            Images = Images != null && Images.Any() ? Images : stored.Images;
+            Ratings = Ratings != null && Ratings.Votes > 0 ? Ratings : stored.Ratings;
+            Kca = Kca.IsNullOrWhiteSpace() ? stored.Kca : Kca;
         }
     }
 }
