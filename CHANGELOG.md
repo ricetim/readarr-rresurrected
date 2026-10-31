@@ -25,6 +25,46 @@ All notable changes to the fork are recorded here.
 
 ### Fixed
 
+## [11.3.4] - 2026-10-31
+
+### Fixed
+
+- **Refreshing an author no longer stops partway, or moves books to other authors.** Since 11.3.2,
+  a book that Goodreads credits to a co-author or a different author could make every refresh of
+  its author fail after that book, or add the other author to your library and move the book and
+  its files there. Books now stay with the author you have them under, and one book Goodreads can't
+  be reached for no longer ends the refresh.
+- **Refreshing keeps the edition you picked, and the files you imported.** A refresh deleted any
+  edition Goodreads didn't list for the book, which, with one edition kept per format and language,
+  was often the one you chose, monitored or imported a file as. That file was then shown as missing.
+- **Adding a book keeps the edition you or your import list picked.** 11.3.3 could add the most
+  popular edition instead, possibly in another language. A book whose chosen edition Goodreads
+  doesn't list for it is now refused with a message saying so.
+- **Co-authored books can be added from search,** where adding a book such as Good Omens failed with
+  "Object reference not set to an instance of an object". Import lists add them too, and when the
+  book goes under a co-author the list didn't name, that author is added monitoring only that book.
+- **Authors you have had for a while are no longer deleted when Goodreads can't find them.** A
+  refresh removed an author with no files whenever the metadata service answered "not found", which
+  Goodreads also does for authors it still has. A newly added author that isn't found is still
+  removed.
+- **Authors keep their overview and name through refreshes.** Every refresh cleared the author's
+  overview, and since 11.3.3 an author whose books Goodreads couldn't return lost their name, which
+  stops releases from matching.
+- **Authors and books whose first refresh failed are refreshed again on schedule.**
+- **Authors with many books no longer stay partly loaded after Goodreads blocks a request.** Once
+  fetching the rest of an author's books failed, only the books fetched so far were ever offered,
+  every refresh of the author waited five minutes for more, and the rest arrived only after a
+  restart.
+- **Manually importing a file as an edition not yet in your library works,** instead of failing the
+  import, and looks the edition up once rather than once per file.
+- **Goodreads blocking requests is reported as an error, not as "A book with this ID was not
+  found",** and Refresh Book shows when the metadata service fails.
+- **Import lists:** one item that can't be looked up no longer stops the rest of the list, and a
+  sync stops after three failures in a row instead of waiting on each item while the metadata
+  service is down.
+- **Covers are only decoded as JPEG, PNG, WebP or GIF,** which keeps a newly published flaw in the
+  image library's TIFF decoder out of reach.
+
 ## [11.3.3] - 2026-10-31
 
 ### Fixed
