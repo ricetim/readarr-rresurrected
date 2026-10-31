@@ -67,8 +67,10 @@ jobs:
               exit 1
             fi
           else
-            VERSION="${BASE}"
-            ASSEMBLY="${BASE}.${GITHUB_RUN_NUMBER}"
+            # The build number too, so System → Status doesn't show a develop build's package
+            # as the last release
+            VERSION="${BASE}.${GITHUB_RUN_NUMBER}"
+            ASSEMBLY="${VERSION}"
             TAGS="ricetim/readarr-rresurrected:develop"
           fi
 

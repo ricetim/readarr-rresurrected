@@ -75,7 +75,7 @@ WORKDIR /app
 ARG VERSION=11.0.0
 ARG VENDOR=ricetim
 ARG PackageOwner=ricetim
-ARG PackageRepo=readarr
+ARG PackageRepo=readarr-rresurrected
 ARG BRANCH=develop
 
 ENV COMPlus_EnableDiagnostics=0
