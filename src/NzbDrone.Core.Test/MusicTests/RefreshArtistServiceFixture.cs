@@ -179,21 +179,19 @@ namespace NzbDrone.Core.Test.MusicTests
         }
 
         [Test]
-        public void should_log_error_and_delete_if_musicbrainz_id_not_found_and_author_has_no_files()
+        public void should_log_error_but_not_delete_if_author_not_found_and_author_has_no_files()
         {
-            Mocker.GetMock<IAuthorService>()
-                .Setup(x => x.DeleteAuthor(It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<bool>()));
-
+            // Goodreads answers "not found" for authors it still has, so a lookup that fails
+            // once must not remove an author the user added
             Subject.Execute(new RefreshAuthorCommand(_author.Id));
 
             Mocker.GetMock<IAuthorService>()
                 .Verify(v => v.UpdateAuthor(It.IsAny<Author>()), Times.Never());
 
             Mocker.GetMock<IAuthorService>()
-                .Verify(v => v.DeleteAuthor(It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<bool>()), Times.Once());
+                .Verify(v => v.DeleteAuthor(It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<bool>()), Times.Never());
 
             ExceptionVerification.ExpectedErrors(1);
-            ExceptionVerification.ExpectedWarns(1);
         }
 
         [Test]
@@ -210,7 +208,7 @@ namespace NzbDrone.Core.Test.MusicTests
             Mocker.GetMock<IAuthorService>()
                 .Verify(v => v.DeleteAuthor(It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<bool>()), Times.Never());
 
-            ExceptionVerification.ExpectedErrors(2);
+            ExceptionVerification.ExpectedErrors(1);
         }
 
         [Test]

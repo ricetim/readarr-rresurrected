@@ -77,26 +77,43 @@ namespace NzbDrone.Core.Books
 
         private Author GetSkyhookData(Book book)
         {
+            Tuple<string, Book, List<AuthorMetadata>> tuple;
+
             try
             {
-                var tuple = _bookInfo.GetBookInfo(book.ForeignBookId);
-                var author = _authorInfo.GetAuthorInfo(tuple.Item1);
-                var newbook = tuple.Item2;
-
-                newbook.Author = author;
-                newbook.AuthorMetadata = author.Metadata.Value;
-                newbook.AuthorMetadataId = book.AuthorMetadataId;
-                newbook.AuthorMetadata.Value.Id = book.AuthorMetadataId;
-
-                author.Books = new List<Book> { newbook };
-                return author;
+                tuple = _bookInfo.GetBookInfo(book.ForeignBookId);
             }
             catch (BookNotFoundException)
             {
                 _logger.Error($"Could not find book with id {book.ForeignBookId}");
+                return null;
+            }
+            catch (Exception e)
+            {
+                // A failed lookup must not end the refresh of the rest of the author's books
+                _logger.Warn(e, "Couldn't get book {0} from the metadata service, keeping it as it is", book);
+                return null;
             }
 
-            return null;
+            // The book stays with the author it is filed under. The metadata can credit a
+            // co-authored book to either author depending on which edition is most rated, and
+            // moving it would add that other author to the library.
+            var metadata = book.AuthorMetadata.Value;
+
+            if (tuple.Item1 != metadata.ForeignAuthorId)
+            {
+                _logger.Debug("Metadata credits {0} to author {1}; keeping it under {2}", book, tuple.Item1, metadata.ForeignAuthorId);
+            }
+
+            var newbook = tuple.Item2;
+            newbook.AuthorMetadata = metadata;
+            newbook.AuthorMetadataId = book.AuthorMetadataId;
+
+            return new Author
+            {
+                Metadata = metadata,
+                Books = new List<Book> { newbook }
+            };
         }
 
         protected override RemoteData GetRemoteData(Book local, List<Book> remote, Author data)
@@ -115,6 +132,14 @@ namespace NzbDrone.Core.Books
                 // If author data is still partial (bookinfo paginating in background),
                 // skip individual lookup — the book will appear in a future poll.
                 if (data.IsPartial)
+                {
+                    result.SkipSilently = true;
+                    return result;
+                }
+
+                // Books the author's payload never lists would otherwise be looked up on every
+                // refresh, which forces a refresh of every book
+                if (!_checkIfBookShouldBeRefreshed.ShouldRefresh(local))
                 {
                     result.SkipSilently = true;
                     return result;
