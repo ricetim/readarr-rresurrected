@@ -653,6 +653,50 @@ class TestSearch:
 
 
 class TestCompleteAuthorBackground:
+    @patch("goodreads.google_books.has_api_key", return_value=True)
+    async def test_names_the_author_from_its_books_when_page_one_gave_none(self, _has_api_key):
+        """When none of page 1's books could be fetched, the name comes from the later pages."""
+        supplement_calls = []
+
+        async def fake_supplement(**kwargs):
+            supplement_calls.append(kwargs)
+            return None
+
+        client = GoodreadsClient()
+        client.get_author_works_page = AsyncMock(return_value=([], None))
+        partial = {
+            "ForeignId": 6949698,
+            "Name": "",
+            "Works": [{"ForeignId": 1, "Title": "No Ebook Here", "Books": [
+                {"IsEbook": False, "ForeignId": 100, "Contributors": [{"ForeignId": 6949698, "Role": "Author", "Name": "Katherine Addison"}]},
+            ]}],
+        }
+
+        result = await client.complete_author_background(
+            author_id=6949698, partial_data=partial, kca="kca://author/v1.A1",
+            first_page_next_token=None, google_supplement_fn=fake_supplement,
+        )
+
+        assert result["Name"] == "Katherine Addison"
+        assert supplement_calls[0]["author"] == "Katherine Addison"
+
+    @patch("goodreads.google_books.has_api_key", return_value=True)
+    async def test_skips_the_google_supplement_without_an_author_name(self, _has_api_key):
+        """A title-only Google Books match could attach another author's ebook."""
+        supplement = AsyncMock(return_value=None)
+        client = GoodreadsClient()
+        client.get_author_works_page = AsyncMock(return_value=([], None))
+        partial = {"ForeignId": 6949698, "Name": "", "Works": [
+            {"ForeignId": 1, "Title": "No Ebook Here", "Books": [{"IsEbook": False, "ForeignId": 100}]},
+        ]}
+
+        await client.complete_author_background(
+            author_id=6949698, partial_data=partial, kca="kca://author/v1.A1",
+            first_page_next_token=None, google_supplement_fn=supplement,
+        )
+
+        supplement.assert_not_awaited()
+
     async def test_returns_dict_with_foreign_id_and_works(self):
         """complete_author_background should return a dict with ForeignId and Works."""
         client = GoodreadsClient()
@@ -1072,3 +1116,35 @@ class TestParseDate:
     )
     def test_unusable_dates_return_none(self, publication_time):
         assert _parse_date(publication_time) == (None, None)
+
+
+class TestNullListItems:
+    """A not-found inside a list can come back as a null item; the book is still usable."""
+
+    def test_map_work_skips_null_series_and_genres(self):
+        book = {**_GR_BOOK, "bookSeries": [None], "bookGenres": [None, {"genre": {"name": "Fantasy"}}],
+                "work": {**(_GR_BOOK.get("work") or {}), "editions": {"edges": [None]}}}
+        work = map_work(book, [map_book(book, 6949698)], 6949698)
+        assert work["Genres"] == ["Fantasy"]
+        assert work["Series"] == []
+
+    @respx.mock
+    async def test_fast_path_skips_null_edition_edges(self):
+        respx.post(GRAPHQL_URL).mock(
+            return_value=httpx.Response(200, json={"data": {"getWorksByContributor": {
+                "edges": [{"node": {"id": "kca://work/v1.W1", "bestBook": {
+                    "legacyId": 42640737,
+                    "primaryContributorEdge": {"role": "Author", "node": {"legacyId": 6949698}},
+                    "secondaryContributorEdges": [],
+                }}}],
+                "pageInfo": {"hasNextPage": False, "nextPageToken": None},
+            }}})
+        )
+        book = {**_GR_BOOK, "work": {**(_GR_BOOK.get("work") or {}), "editions": {"edges": [None]}}}
+        client = GoodreadsClient()
+        author, _ = await client.fetch_author_fast_path(
+            author_id=6949698, author_name="Katherine Addison", author_kca="kca://author/v1.A1",
+            batch_books_fn=AsyncMock(return_value=[book]),
+        )
+        assert len(author["Works"]) == 1
+        await client.close()

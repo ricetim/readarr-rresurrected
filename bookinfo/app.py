@@ -269,7 +269,7 @@ async def get_book_bulk(id: list[int] = Query(default=[])):
         inline_editions = [
             e["node"]
             for e in (gql_work.get("editions") or {}).get("edges", [])
-            if e.get("node")
+            if e and e.get("node")
         ]
         all_editions = [map_book(gql_book, author_id)] + [
             map_book(e, author_id) for e in inline_editions

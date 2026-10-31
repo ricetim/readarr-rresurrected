@@ -315,11 +315,13 @@ def map_work(gql_book: dict, editions: list[dict], author_foreign_id: int) -> di
     genres = [
         g["genre"]["name"]
         for g in (gql_book.get("bookGenres") or [])
-        if g.get("genre")
+        if g and g.get("genre")
     ]
 
     series_links = []
     for s in gql_book.get("bookSeries") or []:
+        if not s:
+            continue
         sr = s.get("series") or {}
         web_url = sr.get("webUrl", "")
         m = re.search(r"/series/(\d+)", web_url)
@@ -352,6 +354,16 @@ def map_work(gql_book: dict, editions: list[dict], author_foreign_id: int) -> di
         "Authors": _work_authors(author_foreign_id, editions, books),
         "Books": books,
     }
+
+
+def _name_from_works(works, author_id: int) -> str:
+    """The author's name as their books' editions credit it, or "" if none does."""
+    for work in works:
+        for book in work.get("Books") or []:
+            for contributor in book.get("Contributors") or []:
+                if contributor.get("ForeignId") == author_id and contributor.get("Name"):
+                    return contributor["Name"]
+    return ""
 
 
 def _work_authors(author_foreign_id: int, editions: list[dict], books: list[dict]) -> list[dict]:
@@ -724,7 +736,7 @@ class GoodreadsClient:
 
         author = (gql_book.get("primaryContributorEdge") or {}).get("node") or {}
         author_id = author.get("legacyId") or 0
-        inline = [e["node"] for e in (work.get("editions") or {}).get("edges", []) if e.get("node")]
+        inline = [e["node"] for e in (work.get("editions") or {}).get("edges", []) if e and e.get("node")]
         editions = [map_book(gql_book, author_id)] + [map_book(e, author_id) for e in inline]
         payload = map_work(gql_book, editions, author_id)
         # As the work's own payload, its Series are what Readarr links the book through, so
@@ -765,7 +777,7 @@ class GoodreadsClient:
         edition_ids = [
             e["node"]["legacyId"]
             for e in edges
-            if e.get("node", {}).get("legacyId")
+            if e and (e.get("node") or {}).get("legacyId")
         ]
         next_token = (
             page_info.get("nextPageToken") if page_info.get("hasNextPage") else None
@@ -832,7 +844,7 @@ class GoodreadsClient:
             inline_editions = [
                 e["node"]
                 for e in (work.get("editions") or {}).get("edges", [])
-                if e.get("node")
+                if e and e.get("node")
             ]
             all_editions = [map_book(gql_book, author_id)] + [
                 map_book(e, author_id) for e in inline_editions
@@ -960,7 +972,7 @@ class GoodreadsClient:
             inline_editions = [
                 e["node"]
                 for e in (work.get("editions") or {}).get("edges", [])
-                if e.get("node")
+                if e and e.get("node")
             ]
             all_editions = [map_book(gql_book, author_id)] + [
                 map_book(e, author_id) for e in inline_editions
@@ -1011,8 +1023,12 @@ class GoodreadsClient:
         # large author, during which on_progress is never called and Readarr's
         # no-progress poll in RefreshAuthorService times out at 300s -- leaving
         # the author with a partial payload and its series deleted.
-        if google_supplement_fn and google_books.has_api_key():
-            author_name = partial_data.get("Name", "")
+        # When none of page 1's books could be fetched the name is still unknown; the books
+        # fetched since credit the author by name
+        author_name = partial_data.get("Name") or _name_from_works(works_by_id.values(), author_id)
+
+        # A title-only Google Books match could attach another author's ebook
+        if google_supplement_fn and google_books.has_api_key() and author_name:
             for work_id, work in works_by_id.items():
                 has_ebook = any(e.get("IsEbook") for e in work.get("Books", []))
                 # Search by the short title: a subtitle in an intitle: query only
@@ -1029,4 +1045,6 @@ class GoodreadsClient:
                         work["Books"].append(synthetic)
 
         updated = {**partial_data, "Works": list(works_by_id.values()), "Series": _build_series(works_by_id)}
+        if author_name:
+            updated["Name"] = author_name
         return updated
