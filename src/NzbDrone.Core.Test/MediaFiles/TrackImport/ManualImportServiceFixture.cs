@@ -11,6 +11,7 @@ using NzbDrone.Core.Download;
 using NzbDrone.Core.MediaFiles.BookImport;
 using NzbDrone.Core.MediaFiles.BookImport.Manual;
 using NzbDrone.Core.MetadataSource;
+using NzbDrone.Core.MetadataSource.BookInfo;
 using NzbDrone.Core.Parser.Model;
 using NzbDrone.Core.Qualities;
 using NzbDrone.Core.RootFolders;
@@ -65,21 +66,18 @@ namespace NzbDrone.Core.Test.MediaFiles.TrackImport
                   .Returns(Tuple.Create("author", remote, new List<AuthorMetadata>()));
         }
 
-        private void Import(string editionId)
+        private void Import(string editionId, int files = 1)
         {
             Subject.Execute(new ManualImportCommand
             {
-                Files = new List<ManualImportFile>
+                Files = Enumerable.Range(1, files).Select(i => new ManualImportFile
                 {
-                    new ManualImportFile
-                    {
-                        Path = "/downloads/Book.epub",
-                        AuthorId = 1,
-                        BookId = 2,
-                        ForeignEditionId = editionId,
-                        Quality = new QualityModel(Quality.EPUB)
-                    }
-                },
+                    Path = $"/downloads/Book/Part {i}.mp3",
+                    AuthorId = 1,
+                    BookId = 2,
+                    ForeignEditionId = editionId,
+                    Quality = new QualityModel(Quality.MP3)
+                }).ToList(),
                 ImportMode = ImportMode.Auto
             });
         }
@@ -104,6 +102,31 @@ namespace NzbDrone.Core.Test.MediaFiles.TrackImport
 
             _decisions.Single().Approved.Should().BeFalse();
             ExceptionVerification.ExpectedWarns(1);
+        }
+
+        [Test]
+        public void should_look_up_an_edition_once_for_all_its_files()
+        {
+            // An audiobook can have dozens of files, and each lookup costs Goodreads requests
+            GivenMetadataEditions("popular", "999");
+
+            Import("999", files: 20);
+
+            Mocker.GetMock<IProvideBookInfo>().Verify(s => s.GetBookInfo("book", "999"), Times.Once());
+            _decisions.Should().HaveCount(20).And.OnlyContain(d => d.Item.Edition.ForeignEditionId == "999");
+        }
+
+        [Test]
+        public void should_say_the_lookup_failed_rather_than_the_edition_was_not_found()
+        {
+            Mocker.GetMock<IProvideBookInfo>()
+                  .Setup(s => s.GetBookInfo("book", It.IsAny<string>()))
+                  .Throws(new BookInfoException("Unexpected response fetching book data (HTTP 502)"));
+
+            Import("999");
+
+            _decisions.Single().Rejections.Single().Reason.Should().Contain("Couldn't look up edition 999");
+            ExceptionVerification.ExpectedWarns(2);
         }
     }
 }

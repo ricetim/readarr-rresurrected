@@ -137,6 +137,28 @@ namespace NzbDrone.Core.Test.MusicTests
         }
 
         [Test]
+        public void should_add_the_author_the_metadata_files_the_book_under_without_renaming_the_requested_one()
+        {
+            // An import list names Gaiman, already added this sync; the metadata files Good Omens under Pratchett
+            var newBook = BookToAdd("edition", "book", "1221698");
+            var requested = new Author { Id = 7, QualityProfileId = 3, MetadataProfileId = 4, RootFolderPath = "/books", Metadata = new AuthorMetadata { ForeignAuthorId = "1221698", Name = "Neil Gaiman" } };
+            newBook.Author = requested;
+
+            GivenValidBook("book", "edition");
+            GivenValidPath();
+
+            Subject.AddBook(newBook);
+
+            requested.Metadata.Value.ForeignAuthorId.Should().Be("1221698");
+            Mocker.GetMock<IAddAuthorService>()
+                .Verify(s => s.AddAuthor(It.Is<Author>(a => a != requested &&
+                                                           a.Metadata.Value.ForeignAuthorId == _fakeAuthor.Metadata.Value.ForeignAuthorId &&
+                                                           a.QualityProfileId == 3 &&
+                                                           a.RootFolderPath == "/books"),
+                                         false), Times.Once());
+        }
+
+        [Test]
         public void should_throw_if_book_cannot_be_found()
         {
             var newBook = BookToAdd("edition", "book", "author");

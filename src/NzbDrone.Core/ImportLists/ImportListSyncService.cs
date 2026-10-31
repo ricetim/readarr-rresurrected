@@ -109,6 +109,7 @@ namespace NzbDrone.Core.ImportLists
             var reportNumber = 1;
 
             var listExclusions = _importListExclusionService.All();
+            var failuresInARow = 0;
 
             foreach (var report in items)
             {
@@ -139,10 +140,19 @@ namespace NzbDrone.Core.ImportLists
 
                         ProcessAuthorReport(importList, report, listExclusions, authorsToAdd);
                     }
+
+                    failuresInARow = 0;
                 }
                 catch (Exception e)
                 {
                     _logger.Warn(e, "Couldn't process list item {0} - {1}, skipping it", report.Author, report.Book);
+
+                    // Several in a row means the metadata service is unavailable, not a bad item
+                    if (++failuresInARow == 3)
+                    {
+                        _logger.Error("Stopping the list sync after {0} items in a row failed; the rest are tried on the next sync", failuresInARow);
+                        break;
+                    }
                 }
             }
 

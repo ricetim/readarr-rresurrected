@@ -301,6 +301,10 @@ namespace NzbDrone.Core.MediaFiles.BookImport.Manual
             var bookIds = message.Files.GroupBy(e => e.BookId).ToList();
             var fileCount = 0;
 
+            // Editions looked up from the metadata, with the error if the lookup failed. Every
+            // file of an audiobook names the same edition, and each lookup costs Goodreads requests.
+            var lookedUp = new Dictionary<(string Book, string Edition), (Edition Edition, string Error)>();
+
             foreach (var importBookId in bookIds)
             {
                 var bookImportDecisions = new List<ImportDecision<LocalBook>>();
@@ -321,17 +325,29 @@ namespace NzbDrone.Core.MediaFiles.BookImport.Manual
                     var book = _bookService.GetBook(file.BookId);
 
                     var edition = _editionService.GetEditionByForeignEditionId(file.ForeignEditionId);
+                    string lookupError = null;
+
                     if (edition == null)
                     {
-                        try
+                        var key = (book.ForeignBookId, file.ForeignEditionId);
+
+                        if (!lookedUp.TryGetValue(key, out var found))
                         {
-                            var tuple = _bookInfo.GetBookInfo(book.ForeignBookId, file.ForeignEditionId);
-                            edition = tuple.Item2.Editions.Value.SingleOrDefault(x => x.ForeignEditionId == file.ForeignEditionId);
+                            try
+                            {
+                                var tuple = _bookInfo.GetBookInfo(book.ForeignBookId, file.ForeignEditionId);
+                                found = (tuple.Item2.Editions.Value.SingleOrDefault(x => x.ForeignEditionId == file.ForeignEditionId), null);
+                            }
+                            catch (Exception e)
+                            {
+                                _logger.Warn(e, "Couldn't look up edition {0} of {1}", file.ForeignEditionId, book);
+                                found = (null, e.Message);
+                            }
+
+                            lookedUp[key] = found;
                         }
-                        catch (Exception e)
-                        {
-                            _logger.Warn(e, "Couldn't look up edition {0} of {1}", file.ForeignEditionId, book);
-                        }
+
+                        (edition, lookupError) = found;
                     }
 
                     var fileRootFolder = _rootFolderService.GetBestRootFolder(file.Path);
@@ -358,7 +374,9 @@ namespace NzbDrone.Core.MediaFiles.BookImport.Manual
                     if (edition == null)
                     {
                         _logger.Warn("Edition {0} of {1} was not found, skipping import of {2}", file.ForeignEditionId, book, file.Path);
-                        importDecision.Reject(new Rejection($"Edition {file.ForeignEditionId} was not found"));
+                        importDecision.Reject(new Rejection(lookupError == null
+                            ? $"Edition {file.ForeignEditionId} was not found"
+                            : $"Couldn't look up edition {file.ForeignEditionId}: {lookupError}"));
                     }
                     else if (_rootFolderService.GetBestRootFolder(author.Path) == null)
                     {

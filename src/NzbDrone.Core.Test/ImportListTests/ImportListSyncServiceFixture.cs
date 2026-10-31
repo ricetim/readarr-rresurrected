@@ -405,5 +405,27 @@ namespace NzbDrone.Core.Test.ImportListTests
 
             ExceptionVerification.IgnoreWarns();
         }
+
+        [Test]
+        public void should_stop_after_three_items_in_a_row_fail()
+        {
+            // With the metadata service down, each item would otherwise wait out its own timeout
+            _importListReports.Clear();
+            for (var i = 1; i <= 5; i++)
+            {
+                _importListReports.Add(WorkOnlyItem(i.ToString(), "Book " + i));
+            }
+
+            Mocker.GetMock<IProvideBookInfo>()
+                .Setup(v => v.GetBookInfo(It.IsAny<string>()))
+                .Throws(new BookInfoException("Unexpected response fetching book data (HTTP 502)"));
+
+            Subject.Execute(new ImportListSyncCommand());
+
+            Mocker.GetMock<IProvideBookInfo>().Verify(v => v.GetBookInfo(It.IsAny<string>()), Times.Exactly(3));
+
+            ExceptionVerification.IgnoreWarns();
+            ExceptionVerification.ExpectedErrors(1);
+        }
     }
 }

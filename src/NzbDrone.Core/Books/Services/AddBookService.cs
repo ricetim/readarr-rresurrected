@@ -65,9 +65,26 @@ namespace NzbDrone.Core.Books
             var dbAuthor = _authorService.FindById(book.AuthorMetadata.Value.ForeignAuthorId);
             if (dbAuthor == null)
             {
-                var author = book.Author.Value;
+                var requested = book.Author.Value;
+                var author = requested;
 
-                author.Metadata.Value.ForeignAuthorId = book.AuthorMetadata.Value.ForeignAuthorId;
+                // The metadata can file the book under a co-author of the author it was asked for
+                // with. Add that author with the same settings rather than renaming the requested
+                // one, which an import list has already added.
+                if (requested.Id != 0 || requested.Metadata.Value?.ForeignAuthorId != book.AuthorMetadata.Value.ForeignAuthorId)
+                {
+                    author = new Author
+                    {
+                        Metadata = book.AuthorMetadata.Value,
+                        Monitored = requested.Monitored,
+                        MonitorNewItems = requested.MonitorNewItems,
+                        QualityProfileId = requested.QualityProfileId,
+                        MetadataProfileId = requested.MetadataProfileId,
+                        RootFolderPath = requested.RootFolderPath,
+                        Tags = requested.Tags,
+                        AddOptions = requested.AddOptions
+                    };
+                }
 
                 dbAuthor = _addAuthorService.AddAuthor(author, false);
             }
