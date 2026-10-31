@@ -130,6 +130,20 @@ class TestGraphQLClient:
         await client.close()
 
     @respx.mock
+    async def test_batch_graphql_keeps_a_book_when_one_inline_edition_was_not_found(self):
+        """Only a missing work makes a book unusable; the mappers skip null edition nodes."""
+        respx.post(GRAPHQL_URL).mock(
+            return_value=httpx.Response(200, json={
+                "data": {"q0": {"legacyId": 1, "work": {"legacyId": 10, "editions": {"edges": [{"node": None}]}}}},
+                "errors": [{"path": ["q0", "work", "editions", "edges", 0, "node"], "errorType": "RESOURCE_NOT_FOUND", "message": "Not found"}],
+            })
+        )
+        client = GoodreadsClient()
+        results = await client.batch_graphql([1])
+        assert [r["legacyId"] for r in results] == [1]
+        await client.close()
+
+    @respx.mock
     async def test_batch_graphql_still_raises_on_other_errors(self):
         respx.post(GRAPHQL_URL).mock(
             return_value=httpx.Response(200, json={
@@ -488,6 +502,32 @@ class TestFetchAuthorFastPath:
                 author_kca="kca://author/v1.A1",
                 batch_books_fn=AsyncMock(return_value=[]),
             )
+        await client.close()
+
+
+class TestFetchAuthorFastPathLaterPages:
+    @respx.mock
+    async def test_returns_partial_when_page_one_fails_but_more_pages_follow(self):
+        """Background completion fetches the later pages; a 502 would stop it every time."""
+        respx.post(GRAPHQL_URL).mock(
+            return_value=httpx.Response(200, json={"data": {"getWorksByContributor": {
+                "edges": [{"node": {"id": "kca://work/v1.W1", "bestBook": {
+                    "legacyId": 42640737,
+                    "primaryContributorEdge": {"role": "Author", "node": {"legacyId": 6949698}},
+                    "secondaryContributorEdges": [],
+                }}}],
+                "pageInfo": {"hasNextPage": True, "nextPageToken": "page2"},
+            }}})
+        )
+        client = GoodreadsClient()
+        author, next_token = await client.fetch_author_fast_path(
+            author_id=6949698,
+            author_name="",
+            author_kca="kca://author/v1.A1",
+            batch_books_fn=AsyncMock(return_value=[]),
+        )
+        assert author["Works"] == []
+        assert next_token == "page2"
         await client.close()
 
 

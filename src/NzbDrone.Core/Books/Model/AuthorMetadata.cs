@@ -70,7 +70,7 @@ namespace NzbDrone.Core.Books
         }
 
         // A payload can leave details out: a refresh brings no overview, and an author whose
-        // books couldn't be fetched no name. Keep what is stored for those, as UseMetadataFrom does.
+        // books couldn't be fetched no name. Keep what is stored for those.
         public void KeepStoredDetails(AuthorMetadata stored)
         {
             if (Name.IsNullOrWhiteSpace())

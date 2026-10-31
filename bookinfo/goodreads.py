@@ -379,6 +379,10 @@ def _work_authors(author_foreign_id: int, editions: list[dict], books: list[dict
 # Rate limiter
 # ---------------------------------------------------------------------------
 
+class GoodreadsDataError(RuntimeError):
+    """Goodreads answered, but not with data that can be used, such as a challenge page."""
+
+
 class RateLimiter:
     """Serialises all requests with a minimum inter-request interval.
 
@@ -517,10 +521,12 @@ class GoodreadsClient:
             if all(e.get("errorType") == "RESOURCE_NOT_FOUND" for e in payload["errors"]):
                 if partial_ok:
                     data = dict(payload.get("data") or {})
-                    # A not-found inside an alias leaves that book half-populated; drop it
+                    logger.debug("GraphQL: not found: %s", [e.get("path") for e in payload["errors"]])
+                    # A book whose work wasn't found is unusable; one with a missing inline
+                    # edition or series is fine, as the mappers skip null nodes
                     for e in payload["errors"]:
                         path = e.get("path") or []
-                        if len(path) > 1:
+                        if len(path) == 2 and path[1] == "work":
                             data[path[0]] = None
                     return data
                 raise LookupError("Author not found in Goodreads")
@@ -705,7 +711,7 @@ class GoodreadsClient:
         # 202 Goodreads sends as bot mitigation or a sign-in page, is a failure, not a missing work.
         m = re.search(r"/book/show/(\d+)", page.text) if page.status_code == 200 else None
         if not m:
-            raise RuntimeError(f"Goodreads returned HTTP {page.status_code} without editions for work {work_legacy_id}")
+            raise GoodreadsDataError(f"Goodreads returned HTTP {page.status_code} without editions for work {work_legacy_id}")
 
         books = await self.batch_graphql([int(m.group(1))])
         if not books:
@@ -792,10 +798,11 @@ class GoodreadsClient:
         legacy_ids = [w["legacyId"] for w in works_page if w.get("legacyId")]
         book_results = await batch_books_fn(legacy_ids) if legacy_ids else []
 
-        # Readarr would take an empty page for a complete author with no books, and on a
-        # refresh the books are the only source of the name
-        if legacy_ids and not book_results:
-            raise RuntimeError(f"none of the {len(legacy_ids)} works on author {author_id}'s first page could be fetched")
+        # Readarr would take an empty, complete payload for an author with no books, and on a
+        # refresh the books are the only source of the name. With more pages to come the
+        # payload is partial, and background completion fetches the rest.
+        if legacy_ids and not book_results and not first_page_next_token:
+            raise GoodreadsDataError(f"none of the {len(legacy_ids)} works of author {author_id} could be fetched")
 
         # If author_kca is unknown, extract it from the contributor node.id in the
         # first GraphQL result — primaryContributorEdge.node.id IS the KCA.

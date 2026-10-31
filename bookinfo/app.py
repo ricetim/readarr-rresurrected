@@ -13,7 +13,7 @@ from fastapi import BackgroundTasks, FastAPI, HTTPException, Query, Response
 from fastapi.responses import RedirectResponse
 
 import google_books as gb_module
-from goodreads import GoodreadsClient, _build_series, map_book, map_work
+from goodreads import GoodreadsClient, GoodreadsDataError, _build_series, map_book, map_work
 
 logger = logging.getLogger(__name__)
 
@@ -106,6 +106,10 @@ def _upstream_error(exc: Exception, context: str) -> HTTPException:
             )
         logger.error("Goodreads returned HTTP %d while %s", status, context)
         return HTTPException(status_code=502, detail=f"Upstream returned HTTP {status}")
+
+    if isinstance(exc, GoodreadsDataError):
+        logger.warning("Unusable answer from Goodreads while %s: %s", context, exc)
+        return HTTPException(status_code=502, detail=str(exc))
 
     logger.exception("Unexpected upstream failure while %s", context)
     return HTTPException(status_code=502, detail=f"{type(exc).__name__}: {exc}")

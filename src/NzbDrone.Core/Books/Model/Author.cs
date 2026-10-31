@@ -70,7 +70,8 @@ namespace NzbDrone.Core.Books
 
         public override void UseMetadataFrom(Author other)
         {
-            CleanName = other.CleanName;
+            // A payload without the author's name, as AuthorMetadata keeps the stored one
+            CleanName = other.CleanName.IsNullOrWhiteSpace() ? CleanName : other.CleanName;
         }
 
         public override void UseDbFieldsFrom(Author other)
