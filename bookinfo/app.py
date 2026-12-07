@@ -266,7 +266,7 @@ async def get_book_bulk(id: list[int] = Query(default=[])):
         return {"Works": [], "Series": [], "Authors": []}
 
     try:
-        book_results = await goodreads_client.batch_graphql(id)
+        book_results = await goodreads_client.batch_graphql(id, for_search=True)
     except Exception as exc:
         raise _upstream_error(exc, "fetching books for a search") from exc
 

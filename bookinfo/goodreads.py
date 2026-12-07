@@ -52,6 +52,8 @@ XML_BASE = "https://www.goodreads.com"
 XML_KEY = binascii.unhexlify(
     "543772537858796441735a6730645533504a7a466877"
 ).decode()
+# The XML API takes seconds a book; a search asks it for at most this many authors' portraits
+PORTRAIT_LOOKUPS = 3
 
 # ---------------------------------------------------------------------------
 # GraphQL query strings (replicated exactly from rreading-glasses)
@@ -155,8 +157,9 @@ query Search($query: String!) {
     edges {
       ... on SearchBookEdge {
         node {
-          work { legacyId bestBook { primaryContributorEdge { node { name legacyId } } } }
+          work { legacyId bestBook { primaryContributorEdge { node { name legacyId profileImageUrl } } } }
           title legacyId
+          bookSeries { series { title webUrl } seriesPlacement }
         }
       }
     }
@@ -492,6 +495,9 @@ class GoodreadsClient:
         self.hardcover: Optional[HardcoverClient] = HardcoverClient(api_key) if api_key else None
         self.open_library = OpenLibraryClient()
         self._search_hints: dict[int, dict] = {}
+        # Authors' portraits by author id, "" for an author known to have none: a book from
+        # Hardcover or Open Library has none of its own
+        self._portraits: dict[int, str] = {}
         self._client = httpx.AsyncClient(timeout=30.0)
         # Starts from the baked-in value and self-heals if Goodreads rotates it.
         self._api_key = GRAPHQL_KEY
@@ -504,13 +510,54 @@ class GoodreadsClient:
         if self.hardcover:
             await self.hardcover.close()
 
-    def _remember_hit(self, edition_id: int, work_id: int, author_id: int, author_name: str, title: str) -> None:
-        """Keep a search hit's Goodreads ids, which an Open Library lookup can't give."""
+    def _remember_hit(
+        self, edition_id: int, work_id: int, author_id: int, author_name: str, title: str,
+        series: Optional[list[dict]] = None,
+    ) -> None:
+        """Keep a search hit's Goodreads ids and series, which Hardcover and Open Library can't give."""
         if not (edition_id and work_id and author_id):
             return
-        self._search_hints[edition_id] = {"work_id": work_id, "author_id": author_id, "author_name": author_name, "title": title}
+        self._search_hints[edition_id] = {
+            "work_id": work_id, "author_id": author_id, "author_name": author_name, "title": title,
+            "series": [s for s in series or [] if s and s.get("series")],
+        }
         while len(self._search_hints) > 2000:
             self._search_hints.pop(next(iter(self._search_hints)))
+
+    def _remember_portrait(self, author_id: int, url: Optional[str]) -> None:
+        if not author_id:
+            return
+        self._portraits[author_id] = _author_picture(url)
+        while len(self._portraits) > 2000:
+            self._portraits.pop(next(iter(self._portraits)))
+
+    def _fill_portraits(self, nodes: list[dict]) -> None:
+        """Learn the portraits Goodreads' books carry, and give them to books that have none."""
+        for node in nodes:
+            author = (node.get("primaryContributorEdge") or {}).get("node") or {}
+            # Hardcover's and Open Library's books carry no portrait, not even an empty one
+            if "profileImageUrl" in author:
+                self._remember_portrait(author.get("legacyId") or 0, author["profileImageUrl"])
+        for node in nodes:
+            author = (node.get("primaryContributorEdge") or {}).get("node") or {}
+            if not author.get("profileImageUrl") and self._portraits.get(author.get("legacyId") or 0):
+                author["profileImageUrl"] = self._portraits[author["legacyId"]]
+
+    def _portrait_lookups(self, legacy_ids: list[int], found: dict[int, dict], asking: list[int]) -> list[int]:
+        """One book each for the first authors whose portrait isn't known, to ask the XML API for.
+
+        A search's author card shows the portrait its books carry, and none of Hardcover's books
+        do. Authors are taken in the search's order; one with a book already being asked for
+        needs no other.
+        """
+        covered = {self._search_hints.get(i, {}).get("author_id") for i in asking}
+        lookups: dict[int, int] = {}
+        for legacy_id in legacy_ids:
+            node = found.get(legacy_id) or {}
+            author_id = ((node.get("primaryContributorEdge") or {}).get("node") or {}).get("legacyId") or 0
+            if author_id and author_id not in self._portraits and author_id not in covered:
+                lookups.setdefault(author_id, legacy_id)
+        return list(lookups.values())[:PORTRAIT_LOOKUPS]
 
     # ------------------------------------------------------------------ #
     # Internal HTTP helpers
@@ -648,43 +695,56 @@ class GoodreadsClient:
     async def graphql_query(self, query: str, variables: dict) -> dict:
         return await self._graphql_raw({"query": query, "variables": variables})
 
-    async def batch_graphql(self, legacy_ids: list[int]) -> list[dict]:
+    async def batch_graphql(self, legacy_ids: list[int], for_search: bool = False) -> list[dict]:
         """Fetch books by edition id, as GraphQL book nodes with their work embedded.
 
         While Goodreads blocks GraphQL book queries the XML API answers instead, one request
-        per book and without the work's other editions.
+        per book and without the work's other editions. It takes seconds a book, so a search's
+        results (for_search) are asked of Hardcover first, in one request, and of the XML API
+        only for what Hardcover doesn't have and for a few authors' portraits. Other callers'
+        books go into the library, so they come from Goodreads first.
         """
         try:
             return await self._batch_graphql(legacy_ids)
         except GoodreadsBlockedError:
-            logger.info("Goodreads blocks book queries; fetching %d books from its XML API", len(legacy_ids))
+            logger.info("Goodreads blocks book queries; fetching %d books from other sources", len(legacy_ids))
 
+        found: dict[int, dict] = {}
+        if for_search:
+            found.update(await self._from_hardcover(legacy_ids))
+
+        asking = [i for i in legacy_ids if i not in found]
+        if for_search:
+            asking += self._portrait_lookups(legacy_ids, found, asking)
         failure: Optional[Exception] = None
         try:
-            found, failure = await self._xml_books(legacy_ids)
+            from_xml, failure = await self._xml_books(asking)
+            found.update((n["legacyId"], n) for n in from_xml)
         except GoodreadsBlockedError as exc:
-            found, failure = [], exc
+            failure = exc
 
         # The last resorts, for search results neither Goodreads API returned
-        have = {n["legacyId"] for n in found}
-        if self.hardcover:
-            missing = [i for i in legacy_ids if i not in have]
-            from_hardcover = await self.hardcover.book_nodes(missing, self._search_hints)
-            found.extend(from_hardcover.values())
-            have.update(from_hardcover)
+        if not for_search:
+            found.update(await self._from_hardcover([i for i in legacy_ids if i not in found]))
         for legacy_id in legacy_ids:
             hint = self._search_hints.get(legacy_id)
-            if legacy_id not in have and hint:
+            if legacy_id not in found and hint:
                 node = await self.open_library.book_node(legacy_id, hint)
                 if node:
-                    found.append(node)
+                    found[legacy_id] = node
 
         # Books that came back are kept; with none at all a failure is reported, as Readarr
         # reads an empty answer for a single book as the book having been removed
         if failure and not found:
             raise failure
+        self._fill_portraits(list(found.values()))
         order = {lid: i for i, lid in enumerate(legacy_ids)}
-        return sorted(found, key=lambda n: order.get(n["legacyId"], len(order)))
+        return sorted(found.values(), key=lambda n: order.get(n["legacyId"], len(order)))
+
+    async def _from_hardcover(self, legacy_ids: list[int]) -> dict[int, dict]:
+        if not self.hardcover or not legacy_ids:
+            return {}
+        return await self.hardcover.book_nodes(legacy_ids, self._search_hints)
 
     async def _batch_graphql(self, legacy_ids: list[int]) -> list[dict]:
         """Fetch multiple books in batched aliased GraphQL requests.
@@ -722,6 +782,8 @@ class GoodreadsClient:
         self.check_not_blocked("xml api")
         for attempt in range(3):
             await self._xml_rate_limiter.acquire()
+            # Again after the wait: a request queued behind one that found a block isn't sent
+            self.check_not_blocked("xml api")
             response = await self._client.get(f"{XML_BASE}{path}", params={**(params or {}), "key": XML_KEY})
             if response.status_code == 404:
                 return None
@@ -752,25 +814,30 @@ class GoodreadsClient:
 
         Goodreads answers some books with a 503 error page every time; one of them must not fail
         the rest, and Hardcover or Open Library may still have it. A block stops at once.
+        The requests overlap: each takes seconds, and the rate limiter spaces only their starts.
         """
+        async def book(legacy_id: int) -> Optional[dict]:
+            text = await self._xml_get(f"/book/show/{legacy_id}.xml")
+            if text is None:
+                logger.info("Goodreads' XML API has no book %s", legacy_id)
+                return None
+            node = node_from_book_show(text)
+            if node is None:
+                raise GoodreadsDataError(f"Goodreads' XML API answered book {legacy_id} without a book")
+            return node
+
+        outcomes = await asyncio.gather(*(book(i) for i in legacy_ids), return_exceptions=True)
         results: list[dict] = []
         failure: Optional[Exception] = None
-        for legacy_id in legacy_ids:
-            try:
-                text = await self._xml_get(f"/book/show/{legacy_id}.xml")
-                if text is None:
-                    logger.info("Goodreads' XML API has no book %s", legacy_id)
-                    continue
-                node = node_from_book_show(text)
-                if node is None:
-                    raise GoodreadsDataError(f"Goodreads' XML API answered book {legacy_id} without a book")
-            except GoodreadsBlockedError:
-                raise
-            except (httpx.HTTPError, GoodreadsDataError) as exc:
-                logger.warning("Goodreads' XML API failed for book %s: %s", legacy_id, exc)
-                failure = failure or exc
-                continue
-            results.append(node)
+        for legacy_id, outcome in zip(legacy_ids, outcomes):
+            if isinstance(outcome, (httpx.HTTPError, GoodreadsDataError)):
+                logger.warning("Goodreads' XML API failed for book %s: %s", legacy_id, outcome)
+                failure = failure or outcome
+            elif isinstance(outcome, BaseException):
+                # A block among them, or a bug
+                raise outcome
+            elif outcome is not None:
+                results.append(outcome)
         return results, failure
 
     async def _xml_author_page(self, author_id: int, page: int) -> tuple[str, list[dict], int, int]:
@@ -1228,7 +1295,10 @@ class GoodreadsClient:
                     "Author": {"Id": author_node.get("legacyId", 0)},
                 })
                 self._remember_hit(node.get("legacyId", 0), work.get("legacyId", 0), author_node.get("legacyId", 0),
-                                   author_node.get("name") or "", node.get("title") or "")
+                                   author_node.get("name") or "", node.get("title") or "",
+                                   series=node.get("bookSeries"))
+                if "profileImageUrl" in author_node:
+                    self._remember_portrait(author_node.get("legacyId", 0), author_node["profileImageUrl"])
             if results:
                 return results
         except LookupError:

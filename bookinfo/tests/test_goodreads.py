@@ -574,6 +574,30 @@ class TestSearch:
         await client.close()
 
     @respx.mock
+    async def test_search_remembers_the_authors_portrait_and_the_books_series(self):
+        """Hardcover's books carry neither, so a search's results take them from the search."""
+        discworld = {"series": {"title": "Discworld", "webUrl": "https://www.goodreads.com/series/40650-discworld"}, "seriesPlacement": "8"}
+
+        def edge(legacy_id: int, author_id: int, portrait: str) -> dict:
+            return {"node": {
+                "legacyId": legacy_id, "title": "Guards! Guards!", "bookSeries": [discworld],
+                "work": {"legacyId": legacy_id + 1, "bestBook": {"primaryContributorEdge": {"node": {
+                    "name": "Terry Pratchett", "legacyId": author_id, "profileImageUrl": portrait}}}},
+            }}
+
+        respx.post(GRAPHQL_URL).mock(return_value=httpx.Response(200, json={"data": {"getSearchSuggestions": {"edges": [
+            edge(64216, 1654, "https://i.gr-assets.com/authors/1654.jpg"),
+            edge(1, 2, "https://i.gr-assets.com/nophoto/user/u_700x933.png"),
+        ]}}}))
+        client = GoodreadsClient()
+
+        await client.search("guards guards")
+
+        assert client._search_hints[64216]["series"] == [discworld]
+        assert client._portraits == {1654: "https://i.gr-assets.com/authors/1654.jpg", 2: ""}
+        await client.close()
+
+    @respx.mock
     async def test_search_returns_empty_list_on_no_results(self):
         respx.post(GRAPHQL_URL).mock(
             return_value=httpx.Response(

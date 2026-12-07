@@ -5,6 +5,7 @@ Andy Weir's author/list (3 of its 30 books; the list has 93), and Terry Pratchet
 """
 from __future__ import annotations
 
+import asyncio
 import json
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
@@ -476,3 +477,43 @@ class TestAuthorPortraits:
         node = node_from_book_show(show)
 
         assert map_work(node, [map_book(node, 1654)], 1654)["Authors"][0]["ImageUrl"] == ""
+
+
+class TestOverlappingRequests:
+    """book/show takes two to three seconds a book (December 2026), and a search's books were
+    asked for one after another; the rate limiter spaces their starts, not their answers."""
+
+    async def test_a_searchs_books_are_asked_for_together(self):
+        client = GoodreadsClient(rate=1000)
+        in_flight = peak = 0
+
+        async def get(url, params=None):
+            nonlocal in_flight, peak
+            in_flight += 1
+            peak = max(peak, in_flight)
+            await asyncio.sleep(0.05)
+            in_flight -= 1
+            return httpx.Response(200, text=BOOK_SHOW, request=httpx.Request("GET", url))
+
+        client._client.get = get
+        books, failure = await client._xml_books([1, 2, 3])
+
+        assert len(books) == 3 and failure is None
+        assert peak == 3
+        await client.close()
+
+    async def test_requests_waiting_behind_a_block_are_not_sent(self):
+        client = GoodreadsClient(rate=10)
+        sent = []
+
+        async def get(url, params=None):
+            sent.append(url)
+            await asyncio.sleep(0.01)
+            return httpx.Response(403, text="Forbidden", request=httpx.Request("GET", url))
+
+        client._client.get = get
+        with pytest.raises(GoodreadsBlockedError):
+            await client._xml_books([1, 2, 3])
+
+        assert len(sent) == 1
+        await client.close()

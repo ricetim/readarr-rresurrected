@@ -2,8 +2,8 @@
 
 Used when neither of Goodreads' APIs returns a book, and only for books that came from a
 Goodreads search: Readarr files books by Goodreads work, edition and author ids, which Open
-Library doesn't have, so those come from the search hit, and Open Library confirms the book
-and adds what it knows of the work. Never used for authors: rebuilding a bibliography from it
+Library doesn't have, so those and the series come from the search hit, and Open Library
+confirms the book and adds what it knows of the work. Never used for authors: rebuilding a bibliography from it
 would not match the Goodreads ids a library already has.
 
 Open Library asks API clients to identify themselves and to keep to about 3 requests a second,
@@ -81,7 +81,7 @@ class OpenLibraryClient:
     async def book_node(self, edition_id: int, hint: dict) -> Optional[dict]:
         """A GraphQL-shaped book node for a Goodreads edition, from a search hint and Open Library.
 
-        hint holds the Goodreads search hit: work_id, author_id, author_name and title.
+        hint holds the Goodreads search hit: work_id, author_id, author_name, title and series.
         """
         try:
             doc = await self._find_work(edition_id, hint)
@@ -120,7 +120,7 @@ class OpenLibraryClient:
             "stats": {"averageRating": 0.0, "ratingsCount": 0, "ratingsSum": 0},
             "primaryContributorEdge": {"node": author},
             "bookGenres": [],
-            "bookSeries": [],
+            "bookSeries": hint.get("series") or [],
             "work": {
                 "legacyId": hint["work_id"],
                 "id": "",

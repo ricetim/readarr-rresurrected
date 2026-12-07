@@ -14,7 +14,7 @@ import httpx
 import pytest
 import respx
 
-from goodreads import GRAPHQL_URL, XML_BASE, GoodreadsClient
+from goodreads import GRAPHQL_URL, XML_BASE, GoodreadsClient, map_work
 from hardcover import API_URL, HardcoverClient
 from open_library import SEARCH_URL, OpenLibraryClient
 
@@ -145,4 +145,153 @@ class TestWhenTheXmlApiErrs:
 
         with pytest.raises(httpx.HTTPStatusError):
             await client.batch_graphql([54493401])
+        await client.close()
+
+
+BOOK_SHOW_12067 = (FIXTURES / "xml_book_show_12067.xml").read_text()
+PRATCHETT_PORTRAIT = "https://images.gr-assets.com/authors/1235562205p5/1654.jpg"
+DISCWORLD = [{"series": {"title": "Discworld", "webUrl": "https://www.goodreads.com/series/40650-discworld"}, "seriesPlacement": "8"}]
+
+
+def _searched(client: GoodreadsClient, hints: dict[int, dict], portraits: bool = True) -> None:
+    """The search hits Goodreads' search gave; its XML search gives no portraits."""
+    for edition, hint in hints.items():
+        client._remember_hit(edition, hint["work_id"], hint["author_id"], hint["author_name"], hint["title"], series=hint.get("series"))
+        if portraits:
+            client._remember_portrait(hint["author_id"], f"https://example.com/{hint['author_id']}.jpg")
+
+
+def _search_client() -> GoodreadsClient:
+    client = GoodreadsClient(rate=1000)
+    client.xml_retry_delay = 0
+    client.hardcover = HardcoverClient("hc_test", rate=1000)
+    client.open_library = OpenLibraryClient(rate=1000)
+    return client
+
+
+class TestSearchResults:
+    """A search's results are asked of Hardcover first: Goodreads' XML API takes seconds a book,
+    and a search for five books took 15 to 25 seconds (December 2026)."""
+
+    @respx.mock
+    async def test_come_from_hardcover_without_asking_the_xml_api(self):
+        respx.post(GRAPHQL_URL).mock(return_value=httpx.Response(200, json=WAF))
+        xml = respx.get(url__regex=rf"{XML_BASE}/book/show/.*").mock(return_value=httpx.Response(200, text=BOOK_SHOW_12067))
+        respx.post(API_URL).mock(return_value=httpx.Response(200, json=MAPPINGS))
+        client = _search_client()
+        _searched(client, HINTS)
+
+        books = await client.batch_graphql([54493401, 12067], for_search=True)
+
+        assert [(b["legacyId"], b["work"]["legacyId"]) for b in books] == [(54493401, 79106958), (12067, 4110990)]
+        assert not xml.called
+        # The author card's portrait, from Goodreads' search
+        assert books[0]["primaryContributorEdge"]["node"]["profileImageUrl"] == "https://example.com/6540057.jpg"
+        await client.close()
+
+    @respx.mock
+    async def test_books_hardcover_lacks_come_from_the_xml_api(self):
+        respx.post(GRAPHQL_URL).mock(return_value=httpx.Response(200, json=WAF))
+        xml = respx.get(f"{XML_BASE}/book/show/12067.xml").mock(return_value=httpx.Response(200, text=BOOK_SHOW_12067))
+        only_hail_mary = {"data": {"book_mappings": [m for m in MAPPINGS["data"]["book_mappings"] if m["external_id"] == "54493401"]}}
+        respx.post(API_URL).mock(return_value=httpx.Response(200, json=only_hail_mary))
+        client = _search_client()
+        _searched(client, HINTS)
+
+        books = await client.batch_graphql([54493401, 12067], for_search=True)
+
+        assert [b["legacyId"] for b in books] == [54493401, 12067]
+        assert xml.call_count == 1
+        assert books[1]["webUrl"] == "https://www.goodreads.com/book/show/12067.Good_Omens"
+        await client.close()
+
+    @respx.mock
+    async def test_series_come_from_goodreads_search(self):
+        """Readarr files series by Goodreads id, which Hardcover's series don't have."""
+        respx.post(GRAPHQL_URL).mock(return_value=httpx.Response(200, json=WAF))
+        respx.post(API_URL).mock(return_value=httpx.Response(200, json=MAPPINGS))
+        client = _search_client()
+        _searched(client, {**HINTS, 12067: {**HINTS[12067], "series": DISCWORLD}})
+
+        books = await client.batch_graphql([54493401, 12067], for_search=True)
+
+        assert books[0]["bookSeries"] == []
+        assert books[1]["bookSeries"] == DISCWORLD
+        assert map_work(books[1], [], 1654)["Series"][0]["ForeignId"] == 40650
+        await client.close()
+
+    @respx.mock
+    async def test_one_book_per_author_is_asked_of_the_xml_api_for_the_portrait(self):
+        """Goodreads' XML search gives no portraits, and an author search's books share an author."""
+        respx.post(GRAPHQL_URL).mock(return_value=httpx.Response(200, json=WAF))
+        good_omens = respx.get(f"{XML_BASE}/book/show/12067.xml").mock(return_value=httpx.Response(200, text=BOOK_SHOW_12067))
+        hail_mary = respx.get(f"{XML_BASE}/book/show/54493401.xml").mock(return_value=httpx.Response(200, text=BOOK_SHOW_12067))
+        respx.post(API_URL).mock(return_value=httpx.Response(200, json=MAPPINGS))
+        client = _search_client()
+        both_pratchett = {**HINTS, 54493401: {**HINTS[54493401], "author_id": 1654, "author_name": "Terry Pratchett"}}
+        _searched(client, both_pratchett, portraits=False)
+
+        books = await client.batch_graphql([12067, 54493401], for_search=True)
+
+        assert good_omens.call_count == 1
+        assert not hail_mary.called
+        assert [b["primaryContributorEdge"]["node"]["profileImageUrl"] for b in books] == [PRATCHETT_PORTRAIT] * 2
+        await client.close()
+
+    @respx.mock
+    async def test_a_known_portrait_is_not_asked_for_again(self):
+        respx.post(GRAPHQL_URL).mock(return_value=httpx.Response(200, json=WAF))
+        xml = respx.get(url__regex=rf"{XML_BASE}/book/show/.*").mock(return_value=httpx.Response(200, text=BOOK_SHOW_12067))
+        respx.post(API_URL).mock(return_value=httpx.Response(200, json=MAPPINGS))
+        client = _search_client()
+        _searched(client, {12067: HINTS[12067]}, portraits=False)
+
+        await client.batch_graphql([12067], for_search=True)
+        await client.batch_graphql([12067], for_search=True)
+
+        assert xml.call_count == 1
+        await client.close()
+
+    @respx.mock
+    async def test_portraits_are_asked_for_only_the_first_authors(self, monkeypatch):
+        monkeypatch.setattr("goodreads.PORTRAIT_LOOKUPS", 1)
+        respx.post(GRAPHQL_URL).mock(return_value=httpx.Response(200, json=WAF))
+        good_omens = respx.get(f"{XML_BASE}/book/show/12067.xml").mock(return_value=httpx.Response(200, text=BOOK_SHOW_12067))
+        hail_mary = respx.get(f"{XML_BASE}/book/show/54493401.xml").mock(return_value=httpx.Response(404, text="not found"))
+        respx.post(API_URL).mock(return_value=httpx.Response(200, json=MAPPINGS))
+        client = _search_client()
+        _searched(client, HINTS, portraits=False)
+
+        books = await client.batch_graphql([12067, 54493401], for_search=True)
+
+        assert good_omens.called and not hail_mary.called
+        assert [b["legacyId"] for b in books] == [12067, 54493401]
+        await client.close()
+
+    @respx.mock
+    async def test_a_portrait_lookup_that_fails_keeps_hardcovers_book(self):
+        respx.post(GRAPHQL_URL).mock(return_value=httpx.Response(200, json=WAF))
+        respx.get(f"{XML_BASE}/book/show/12067.xml").mock(return_value=httpx.Response(503, text="<html>unexpected error</html>"))
+        respx.post(API_URL).mock(return_value=httpx.Response(200, json=MAPPINGS))
+        client = _search_client()
+        _searched(client, {12067: HINTS[12067]}, portraits=False)
+
+        books = await client.batch_graphql([12067], for_search=True)
+
+        assert [b["legacyId"] for b in books] == [12067]
+        assert "profileImageUrl" not in books[0]["primaryContributorEdge"]["node"]
+        await client.close()
+
+    @respx.mock
+    async def test_books_for_the_library_still_come_from_the_xml_api_first(self):
+        respx.post(GRAPHQL_URL).mock(return_value=httpx.Response(200, json=WAF))
+        xml = respx.get(f"{XML_BASE}/book/show/12067.xml").mock(return_value=httpx.Response(200, text=BOOK_SHOW_12067))
+        hardcover = respx.post(API_URL).mock(return_value=httpx.Response(200, json=MAPPINGS))
+        client = _search_client()
+        _searched(client, HINTS)
+
+        books = await client.batch_graphql([12067])
+
+        assert xml.called and not hardcover.called
+        assert books[0]["webUrl"] == "https://www.goodreads.com/book/show/12067.Good_Omens"
         await client.close()

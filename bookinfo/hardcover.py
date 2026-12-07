@@ -3,8 +3,8 @@
 Hardcover records the Goodreads id of each edition it knows (book_mappings, platform 1), so
 the edition Goodreads' search returned is found directly, with its own ISBN, format, language,
 publisher and cover. Hardcover has no Goodreads work, author or series ids, which Readarr files
-books by, so the work and author come from the search hit and series are left out; authors are
-never looked up here. Used only with an API key (HARDCOVER_API_KEY, from hardcover.app's account
+books by, so the work, author and series come from the search hit; authors are never looked up
+here. Used only with an API key (HARDCOVER_API_KEY, from hardcover.app's account
 settings, API).
 
 Hardcover allows 60 requests a minute; this sends one per batch of books.
@@ -134,8 +134,8 @@ def _node(edition_id: int, hint: dict, book: dict, edition: dict) -> dict:
         "stats": {"averageRating": rating, "ratingsCount": ratings, "ratingsSum": round(rating * ratings)},
         "primaryContributorEdge": {"node": {"legacyId": hint["author_id"], "name": hint["author_name"]}},
         "bookGenres": [],
-        # Hardcover's series ids aren't Goodreads'; Readarr would file them as other series
-        "bookSeries": [],
+        # Hardcover's series ids aren't Goodreads', which Readarr files series by; the search's are
+        "bookSeries": hint.get("series") or [],
         "work": {
             "legacyId": hint["work_id"],
             "id": "",

@@ -61,14 +61,19 @@ It fetches from Goodreads' GraphQL and XML APIs (the query shapes are replicated
   `Author.IsPartial` is set.
 - Env vars: `GOOGLE_BOOKS_API_KEY`, `HARDCOVER_API_KEY`, `BOOKINFO_LOG_DIR`, `BOOKINFO_LOG_KEEP`, `BOOKINFO_GR_RATE` (Goodreads req/sec), `BOOKINFO_BATCH_SIZE`, `BOOKINFO_XML_RATE`, `BOOKINFO_BLOCK_COOLDOWN`, `BOOKINFO_CONTACT`.
 - Since 2026-12-03 Goodreads' firewall blocks GraphQL book (and sometimes author) queries from
-  non-browser clients (`WAFForbiddenException`, often in a 200 body); search still passes. Lookups
+  non-browser clients (`WAFForbiddenException`, often in a 200 body). `getSearchSuggestions`
+  still passes, but `searchResults` (the author-name search fallback) is blocked. Lookups
   fall back in order: GraphQL, then Goodreads' XML API (`goodreads_xml.py`: book/show,
   author/list, series/list, search/index; same Goodreads ids), then Hardcover (`hardcover.py`,
   with `HARDCOVER_API_KEY`), then Open Library (`open_library.py`). Hardcover and Open Library
-  have no Goodreads work or author ids, so they serve only search results, using the ids the
-  search hit gave (`_search_hints`), and never authors. Every source is turned into GraphQL-shaped
-  nodes so `map_book`/`map_work` serve them all. Don't send a browser User-Agent to get past the
-  block.
+  have no Goodreads work, author or series ids, so they serve only search results, using the
+  ids, series and author portraits the search gave (`_search_hints`, `_portraits`), and never
+  authors. A search's results (`/book/bulk`, `for_search`) ask Hardcover first, in one request,
+  because book/show takes 2–3 seconds a book. The XML API then fills in what Hardcover lacks,
+  plus up to `PORTRAIT_LOOKUPS` authors' portraits. Its requests overlap, and the rate limiter
+  spaces only their starts. Every other caller asks the XML API first, because those books go
+  into the library. Every source is turned into GraphQL-shaped nodes so `map_book`/`map_work`
+  serve them all. Don't send a browser User-Agent to get past the block.
 
 **How the C# side reaches it:** `src/NzbDrone.Core/MetadataSource/MetadataRequestBuilder.cs` reads
 the `READARR_METADATA_URL` env var, defaulting to `http://localhost:28202/{route}`. There is **no
