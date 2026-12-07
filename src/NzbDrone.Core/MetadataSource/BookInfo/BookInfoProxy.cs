@@ -288,7 +288,7 @@ namespace NzbDrone.Core.MetadataSource.BookInfo
                 catch (HttpException ex)
                 {
                     _logger.Warn(ex);
-                    throw new BookInfoException("Search for '{0}' failed. Unable to communicate with ReadarrAPI, returning status code: {1}.", ex, query, ex.Response.StatusCode);
+                    throw new BookInfoException("Search for '{0}' failed: {1}", ex, query, UpstreamProblem(ex.Response));
                 }
                 catch (Exception e)
                 {
@@ -649,7 +649,7 @@ namespace NzbDrone.Core.MetadataSource.BookInfo
                         Truncate(httpResponse.Content));
 
                     throw new BookInfoException(
-                        $"Unexpected error fetching author data from bookinfo (HTTP {(int)httpResponse.StatusCode})");
+                        $"Couldn't fetch the author from the metadata service: {UpstreamProblem(httpResponse)}");
                 }
 
                 var resource = JsonSerializer.Deserialize<AuthorResource>(httpResponse.Content, SerializerSettings);
@@ -741,7 +741,7 @@ namespace NzbDrone.Core.MetadataSource.BookInfo
                             Truncate(httpResponse.Content));
 
                         throw new BookInfoException(
-                            $"Unexpected response fetching book data (HTTP {(int)httpResponse.StatusCode})");
+                            $"Couldn't fetch the book from the metadata service: {UpstreamProblem(httpResponse)}");
                     }
                 }
 
@@ -1053,6 +1053,26 @@ namespace NzbDrone.Core.MetadataSource.BookInfo
 
                 Normalize(work.Series);
             }
+        }
+
+        // bookinfo explains an upstream failure, such as Goodreads blocking it, in {"detail": ...}
+        private static string UpstreamProblem(HttpResponse response)
+        {
+            try
+            {
+                using var json = JsonDocument.Parse(response.Content);
+                if (json.RootElement.ValueKind == JsonValueKind.Object &&
+                    json.RootElement.TryGetProperty("detail", out var detail) &&
+                    detail.ValueKind == JsonValueKind.String)
+                {
+                    return detail.GetString();
+                }
+            }
+            catch (System.Text.Json.JsonException)
+            {
+            }
+
+            return $"HTTP {(int)response.StatusCode}";
         }
 
         // A series can be listed twice, or without an id; either breaks the series mapping

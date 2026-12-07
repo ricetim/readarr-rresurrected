@@ -754,3 +754,22 @@ async def test_expired_pending_payload_is_not_served(app_and_client):
 
     assert response.status_code == 200
     assert len(response.json()["Works"]) == 1  # fresh fast path, not the stale payload
+
+
+# ---------------------------------------------------------------------------
+# Goodreads blocking book queries
+# ---------------------------------------------------------------------------
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("path", ["/book/bulk?id=54493401&id=119255205", "/book/54493401"])
+async def test_book_lookups_report_a_goodreads_block(app_and_client, path):
+    """Readarr showed "Unable to communicate with ReadarrAPI, InternalServerError"."""
+    from goodreads import GoodreadsBlockedError
+
+    client, mock_gr = app_and_client
+    mock_gr.batch_graphql = AsyncMock(side_effect=GoodreadsBlockedError("getBookByLegacyId"))
+
+    response = await client.get(path)
+
+    assert response.status_code == 502
+    assert "blocking" in response.json()["detail"]

@@ -1077,12 +1077,11 @@ class TestApiKeySelfHealing:
 
         client = GoodreadsClient(rate=1000)
         try:
-            with pytest.raises(httpx.HTTPStatusError) as exc:
+            with pytest.raises(GoodreadsBlockedError):
                 await client._graphql_raw({"query": "query{__typename}"})
         finally:
             await client.close()
 
-        assert exc.value.response.status_code == 403
         assert not discovery.called, "a WAF block is not a key rotation"
 
 
@@ -1147,4 +1146,66 @@ class TestNullListItems:
             batch_books_fn=AsyncMock(return_value=[book]),
         )
         assert len(author["Works"]) == 1
+        await client.close()
+
+
+from goodreads import GoodreadsBlockedError
+
+_WAF_BODY = {"errors": [{"errorType": "WAFForbiddenException", "message": "403 Forbidden"}]}
+
+
+class TestBlockedByGoodreads:
+    """Goodreads' firewall answers with a 403, or since 2026-12-03 with a 200 carrying a
+    WAFForbiddenException error, for book and author queries; search queries still pass."""
+
+    @respx.mock
+    async def test_waf_error_in_a_200_body_is_a_block(self):
+        respx.post(GRAPHQL_URL).mock(return_value=httpx.Response(200, json=_WAF_BODY))
+        client = GoodreadsClient()
+        with pytest.raises(GoodreadsBlockedError):
+            await client.batch_graphql([54493401])
+        await client.close()
+
+    @respx.mock
+    async def test_http_403_is_a_block(self):
+        respx.post(GRAPHQL_URL).mock(return_value=httpx.Response(403, json=_WAF_BODY))
+        client = GoodreadsClient()
+        with pytest.raises(GoodreadsBlockedError):
+            await client.batch_graphql([54493401])
+        await client.close()
+
+    @respx.mock
+    async def test_a_blocked_query_is_not_sent_again_during_the_cooldown(self):
+        """Sending a refresh's worth of requests into a block only prolongs it."""
+        route = respx.post(GRAPHQL_URL).mock(return_value=httpx.Response(200, json=_WAF_BODY))
+        client = GoodreadsClient()
+        for _ in range(3):
+            with pytest.raises(GoodreadsBlockedError):
+                await client.batch_graphql([54493401])
+        assert route.call_count == 1
+        await client.close()
+
+    @respx.mock
+    async def test_a_block_on_book_queries_does_not_stop_search(self):
+        def respond(request):
+            if "getSearchSuggestions" in json.loads(request.content)["query"]:
+                return httpx.Response(200, json={"data": {"getSearchSuggestions": {"edges": []}}})
+            return httpx.Response(200, json=_WAF_BODY)
+
+        respx.post(GRAPHQL_URL).mock(side_effect=respond)
+        client = GoodreadsClient()
+        with pytest.raises(GoodreadsBlockedError):
+            await client.batch_graphql([54493401])
+        await client.graphql_query("query Search($query: String!) { getSearchSuggestions(query: $query) { edges { node { __typename } } } }", {"query": "x"})
+        await client.close()
+
+    @respx.mock
+    async def test_the_query_is_tried_again_after_the_cooldown(self):
+        route = respx.post(GRAPHQL_URL).mock(return_value=httpx.Response(200, json=_WAF_BODY))
+        client = GoodreadsClient()
+        client.block_cooldown = 0
+        for _ in range(2):
+            with pytest.raises(GoodreadsBlockedError):
+                await client.batch_graphql([54493401])
+        assert route.call_count == 2
         await client.close()

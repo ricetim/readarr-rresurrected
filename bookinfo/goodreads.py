@@ -4,6 +4,7 @@ import asyncio
 import binascii
 import json
 import logging
+import os
 import re
 import time
 import xml.etree.ElementTree as ET
@@ -395,6 +396,35 @@ class GoodreadsDataError(RuntimeError):
     """Goodreads answered, but not with data that can be used, such as a challenge page."""
 
 
+class GoodreadsBlockedError(RuntimeError):
+    """Goodreads' firewall (AWS WAF) rejected a kind of request.
+
+    Since 2026-12-03 it rejects book and author queries from non-browser clients while
+    search queries still pass; before that it rate-limited busy IPs the same way.
+    """
+
+    def __init__(self, operation: str, retry_in: float = 0):
+        super().__init__(f"Goodreads is blocking {operation} requests")
+        self.operation = operation
+        self.retry_in = retry_in
+
+
+def _graphql_operation(query: str) -> str:
+    """The query's root field, such as getBookByLegacyId: the firewall blocks some, not all."""
+    m = re.search(r"\b(get[A-Za-z]+)\s*\(", query)
+    return m.group(1) if m else "graphql"
+
+
+def _is_waf_block(response: httpx.Response) -> bool:
+    if response.status_code == 403:
+        return True
+    try:
+        errors = response.json().get("errors") or []
+    except ValueError:
+        return False
+    return any(e.get("errorType") == "WAFForbiddenException" for e in errors)
+
+
 class RateLimiter:
     """Serialises all requests with a minimum inter-request interval.
 
@@ -424,6 +454,10 @@ class GoodreadsClient:
     def __init__(self, rate: float = 3.0, batch_size: int = 20):
         self._rate_limiter = RateLimiter(rate)
         self._batch_size = batch_size
+        # After a block, that kind of request fails fast for this long (seconds) instead of
+        # sending a whole refresh's worth of requests into the block
+        self.block_cooldown = float(os.getenv("BOOKINFO_BLOCK_COOLDOWN", "900"))
+        self._blocked_until: dict[str, float] = {}
         self._client = httpx.AsyncClient(timeout=30.0)
         # Starts from the baked-in value and self-heals if Goodreads rotates it.
         self._api_key = GRAPHQL_KEY
@@ -510,6 +544,9 @@ class GoodreadsClient:
         partial_ok is set: a batch of aliased queries then returns the aliases that
         resolved, with null for the ones that didn't.
         """
+        operation = _graphql_operation(body.get("query", ""))
+        self.check_not_blocked(operation)
+
         await self._rate_limiter.acquire()
         used_key = self._api_key
         response = await self._client.post(
@@ -520,6 +557,9 @@ class GoodreadsClient:
                 "content-type": "application/json",
             },
         )
+
+        if _is_waf_block(response):
+            self.mark_blocked(operation)
 
         # Only 401 (UnauthorizedException) means the key was rotated. A 403 is
         # WAFForbiddenException - AWS rate-limiting this IP - which a new key won't fix.
@@ -544,6 +584,21 @@ class GoodreadsClient:
                 raise LookupError("Author not found in Goodreads")
             raise RuntimeError(f"GraphQL errors: {payload['errors']}")
         return payload.get("data", {})
+
+    def check_not_blocked(self, operation: str) -> None:
+        retry_in = self._blocked_until.get(operation, 0) - time.monotonic()
+        if retry_in > 0:
+            raise GoodreadsBlockedError(operation, retry_in)
+
+    def mark_blocked(self, operation: str) -> None:
+        """Record a block and raise it; requests of this kind fail fast until the cooldown ends."""
+        self._blocked_until[operation] = time.monotonic() + self.block_cooldown
+        logger.warning(
+            "Goodreads is blocking %s requests (WAFForbiddenException); not sending more for %ds",
+            operation,
+            self.block_cooldown,
+        )
+        raise GoodreadsBlockedError(operation, self.block_cooldown)
 
     async def graphql_query(self, query: str, variables: dict) -> dict:
         return await self._graphql_raw({"query": query, "variables": variables})
@@ -709,6 +764,7 @@ class GoodreadsClient:
         edition_id is an edition the caller needs, such as one a user picked: it is
         added when dedup_editions left it out, if it belongs to the work.
         """
+        self.check_not_blocked("editions page")
         await self._rate_limiter.acquire()
         page = await self._client.get(
             f"{XML_BASE}/work/editions/{work_legacy_id}",
@@ -717,6 +773,8 @@ class GoodreadsClient:
         )
         if page.status_code == 404:
             return None
+        if page.status_code == 403:
+            self.mark_blocked("editions page")
         page.raise_for_status()
 
         # Every editions page links the work's best book. Anything else, such as the empty

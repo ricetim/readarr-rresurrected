@@ -13,7 +13,7 @@ from fastapi import BackgroundTasks, FastAPI, HTTPException, Query, Response
 from fastapi.responses import RedirectResponse
 
 import google_books as gb_module
-from goodreads import GoodreadsClient, GoodreadsDataError, _build_series, map_book, map_work
+from goodreads import GoodreadsBlockedError, GoodreadsClient, GoodreadsDataError, _build_series, map_book, map_work
 
 logger = logging.getLogger(__name__)
 
@@ -108,6 +108,15 @@ def _upstream_error(exc: Exception, context: str) -> HTTPException:
             )
         logger.error("Goodreads returned HTTP %d while %s", status, context)
         return HTTPException(status_code=502, detail=f"Upstream returned HTTP {status}")
+
+    if isinstance(exc, GoodreadsBlockedError):
+        logger.warning("Goodreads is blocking %s requests while %s", exc.operation, context)
+        minutes = max(1, round(exc.retry_in / 60))
+        return HTTPException(
+            status_code=502,
+            detail=f"Goodreads is blocking {exc.operation} requests from this instance (WAFForbiddenException); "
+            f"bookinfo will try again in about {minutes} minutes",
+        )
 
     if isinstance(exc, GoodreadsDataError):
         logger.warning("Unusable answer from Goodreads while %s: %s", context, exc)
@@ -253,7 +262,10 @@ async def get_book_bulk(id: list[int] = Query(default=[])):
     if not id:
         return {"Works": [], "Series": [], "Authors": []}
 
-    book_results = await goodreads_client.batch_graphql(id)
+    try:
+        book_results = await goodreads_client.batch_graphql(id)
+    except Exception as exc:
+        raise _upstream_error(exc, "fetching books for a search") from exc
 
     works = []
     author_ids: set[int] = set()
@@ -296,7 +308,10 @@ async def post_book_bulk(ids: list[int]):
 @app.get("/book/{edition_id}")
 async def get_book(edition_id: int):
     """Redirect to the author that has this edition."""
-    book_results = await goodreads_client.batch_graphql([edition_id])
+    try:
+        book_results = await goodreads_client.batch_graphql([edition_id])
+    except Exception as exc:
+        raise _upstream_error(exc, f"fetching edition {edition_id}") from exc
     if book_results:
         contrib_edge = book_results[0].get("primaryContributorEdge") or {}
         author_id = (contrib_edge.get("node") or {}).get("legacyId")
@@ -308,7 +323,10 @@ async def get_book(edition_id: int):
 
 @app.get("/series/{series_id}")
 async def get_series(series_id: int):
-    series = await goodreads_client.get_series(series_id)
+    try:
+        series = await goodreads_client.get_series(series_id)
+    except Exception as exc:
+        raise _upstream_error(exc, f"fetching series {series_id}") from exc
     if not series:
         raise HTTPException(status_code=404, detail="Series not found")
     return series
