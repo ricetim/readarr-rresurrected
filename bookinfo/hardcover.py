@@ -97,7 +97,8 @@ class HardcoverClient:
                 edition_id = int(mapping.get("external_id") or 0)
             except ValueError:
                 continue
-            if edition_id in hints and edition_id not in nodes and mapping.get("book"):
+            # Only the books asked for: an answer can carry others the caller already has
+            if edition_id in wanted and edition_id not in nodes and mapping.get("book"):
                 nodes[edition_id] = _node(edition_id, hints[edition_id], mapping["book"], mapping.get("edition") or {})
         missing = len(wanted) - len(nodes)
         if missing:

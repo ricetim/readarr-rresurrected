@@ -641,11 +641,11 @@ class GoodreadsClient:
         except GoodreadsBlockedError:
             logger.info("Goodreads blocks book queries; fetching %d books from its XML API", len(legacy_ids))
 
-        blocked: Optional[GoodreadsBlockedError] = None
+        failure: Optional[Exception] = None
         try:
-            found = await self._xml_books(legacy_ids)
+            found, failure = await self._xml_books(legacy_ids)
         except GoodreadsBlockedError as exc:
-            blocked, found = exc, []
+            found, failure = [], exc
 
         # The last resorts, for search results neither Goodreads API returned
         have = {n["legacyId"] for n in found}
@@ -661,8 +661,10 @@ class GoodreadsClient:
                 if node:
                     found.append(node)
 
-        if blocked and not found:
-            raise blocked
+        # Books that came back are kept; with none at all a failure is reported, as Readarr
+        # reads an empty answer for a single book as the book having been removed
+        if failure and not found:
+            raise failure
         order = {lid: i for i, lid in enumerate(legacy_ids)}
         return sorted(found, key=lambda n: order.get(n["legacyId"], len(order)))
 
@@ -727,18 +729,31 @@ class GoodreadsClient:
             self._remember_hit(hit["BookId"], hit["WorkId"], hit["AuthorId"], hit["AuthorName"], hit["Title"])
         return [{"BookId": h["BookId"], "WorkId": h["WorkId"], "Author": {"Id": h["AuthorId"]}} for h in hits]
 
-    async def _xml_books(self, legacy_ids: list[int]) -> list[dict]:
-        results = []
+    async def _xml_books(self, legacy_ids: list[int]) -> tuple[list[dict], Optional[Exception]]:
+        """The books the XML API returns, and the first failure for any it didn't.
+
+        Goodreads answers some books with a 503 error page every time; one of them must not fail
+        the rest, and Hardcover or Open Library may still have it. A block stops at once.
+        """
+        results: list[dict] = []
+        failure: Optional[Exception] = None
         for legacy_id in legacy_ids:
-            text = await self._xml_get(f"/book/show/{legacy_id}.xml")
-            if text is None:
-                logger.info("Goodreads' XML API has no book %s", legacy_id)
+            try:
+                text = await self._xml_get(f"/book/show/{legacy_id}.xml")
+                if text is None:
+                    logger.info("Goodreads' XML API has no book %s", legacy_id)
+                    continue
+                node = node_from_book_show(text)
+                if node is None:
+                    raise GoodreadsDataError(f"Goodreads' XML API answered book {legacy_id} without a book")
+            except GoodreadsBlockedError:
+                raise
+            except (httpx.HTTPError, GoodreadsDataError) as exc:
+                logger.warning("Goodreads' XML API failed for book %s: %s", legacy_id, exc)
+                failure = failure or exc
                 continue
-            node = node_from_book_show(text)
-            if node is None:
-                raise GoodreadsDataError(f"Goodreads' XML API answered book {legacy_id} without a book")
             results.append(node)
-        return results
+        return results, failure
 
     async def _xml_author_page(self, author_id: int, page: int) -> tuple[str, list[dict], int, int]:
         text = await self._xml_get(f"/author/list/{author_id}", {"format": "xml", "page": page})

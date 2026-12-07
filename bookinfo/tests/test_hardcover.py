@@ -11,6 +11,7 @@ import json
 from pathlib import Path
 
 import httpx
+import pytest
 import respx
 
 from goodreads import GRAPHQL_URL, XML_BASE, GoodreadsClient
@@ -95,4 +96,53 @@ class TestBeforeOpenLibrary:
 
         assert [(b["legacyId"], b["work"]["legacyId"]) for b in books] == [(54493401, 79106958), (12067, 4110990)]
         assert not open_library.called
+        await client.close()
+
+
+class TestWhenTheXmlApiErrs:
+    """Goodreads' XML API answers some books with a 503 error page every time (Project Hail Mary's
+    editions, December 2026); one such book failed the whole search before Hardcover was asked."""
+
+    @respx.mock
+    async def test_a_book_the_xml_api_fails_on_comes_from_hardcover(self):
+        respx.post(GRAPHQL_URL).mock(return_value=httpx.Response(200, json=WAF))
+        respx.get(f"{XML_BASE}/book/show/54493401.xml").mock(return_value=httpx.Response(503, text="<html>unexpected error</html>"))
+        respx.get(f"{XML_BASE}/book/show/12067.xml").mock(return_value=httpx.Response(200, text=(FIXTURES / "xml_book_show_12067.xml").read_text()))
+        respx.post(API_URL).mock(return_value=httpx.Response(200, json=MAPPINGS))
+        client = GoodreadsClient(rate=1000)
+        client.xml_retry_delay = 0
+        client.hardcover = HardcoverClient("hc_test", rate=1000)
+        for edition, hint in HINTS.items():
+            client._remember_hit(edition, hint["work_id"], hint["author_id"], hint["author_name"], hint["title"])
+
+        books = await client.batch_graphql([54493401, 12067])
+
+        assert [b["legacyId"] for b in books] == [54493401, 12067]
+        await client.close()
+
+    @respx.mock
+    async def test_the_books_that_came_back_are_kept_when_others_fail(self):
+        respx.post(GRAPHQL_URL).mock(return_value=httpx.Response(200, json=WAF))
+        respx.get(f"{XML_BASE}/book/show/54493401.xml").mock(return_value=httpx.Response(503, text="<html>unexpected error</html>"))
+        respx.get(f"{XML_BASE}/book/show/12067.xml").mock(return_value=httpx.Response(200, text=(FIXTURES / "xml_book_show_12067.xml").read_text()))
+        respx.get(SEARCH_URL).mock(return_value=httpx.Response(200, json={"docs": []}))
+        client = GoodreadsClient(rate=1000)
+        client.xml_retry_delay = 0
+        client.open_library = OpenLibraryClient(rate=1000)
+
+        books = await client.batch_graphql([54493401, 12067])
+
+        assert [b["legacyId"] for b in books] == [12067]
+        await client.close()
+
+    @respx.mock
+    async def test_nothing_coming_back_is_still_an_error(self):
+        """Readarr reads an empty answer for a single book as the book having been removed."""
+        respx.post(GRAPHQL_URL).mock(return_value=httpx.Response(200, json=WAF))
+        respx.get(f"{XML_BASE}/book/show/54493401.xml").mock(return_value=httpx.Response(503, text="<html>unexpected error</html>"))
+        client = GoodreadsClient(rate=1000)
+        client.xml_retry_delay = 0
+
+        with pytest.raises(httpx.HTTPStatusError):
+            await client.batch_graphql([54493401])
         await client.close()
