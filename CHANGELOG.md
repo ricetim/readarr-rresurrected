@@ -25,6 +25,14 @@ All notable changes to the fork are recorded here.
 
 ### Fixed
 
+## [11.3.7] - 2026-12-07
+
+### Fixed
+
+- **Search results show authors' portraits.** An author not yet in your library appeared without a
+  picture: the author details `bookinfo` sent with search results had no image, though Goodreads
+  has one.
+
 ## [11.3.6] - 2026-12-07
 
 ### Fixed
