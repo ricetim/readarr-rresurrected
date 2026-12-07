@@ -452,7 +452,7 @@ async def test_work_returns_work_resource_for_valid_work_id(work_client):
     assert payload["Title"] == "Heaven and Earth"
     assert payload["Genres"] == ["Fantasy"]
     assert payload["Authors"] == [
-        {"ForeignId": AUTHOR_ID, "Name": "Jonathan Yanez", "KCA": ""}
+        {"ForeignId": AUTHOR_ID, "Name": "Jonathan Yanez", "KCA": "", "ImageUrl": ""}
     ]
     assert [b["ForeignId"] for b in payload["Books"]] == [EDITION_ID]
     assert payload["Books"][0]["IsEbook"] is True

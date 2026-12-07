@@ -85,7 +85,11 @@ def _primary_author(book: ET.Element) -> dict:
     entries = list(authors) if authors is not None else []
     # The first author without a role (illustrator, translator, ...) is the primary one
     primary = next((a for a in entries if not _text(a, "role")), entries[0] if entries else None)
-    return {"legacyId": _int(_text(primary, "id")) or 0, "name": _text(primary, "name")}
+    return {
+        "legacyId": _int(_text(primary, "id")) or 0,
+        "name": _text(primary, "name"),
+        "profileImageUrl": _text(primary, "image_url"),
+    }
 
 
 def _series_works(book: ET.Element) -> list[dict]:

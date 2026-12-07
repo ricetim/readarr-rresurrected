@@ -279,7 +279,12 @@ def map_book(gql_book: dict, author_foreign_id: int) -> dict:
         "ReleaseDateRaw": release_date_raw,
         "EditionInformation": "",
         "Description": gql_book.get("description") or "",
-        "Contributors": [{"ForeignId": contrib_id, "Role": "Author", "Name": contrib_node.get("name") or ""}],
+        "Contributors": [{
+            "ForeignId": contrib_id,
+            "Role": "Author",
+            "Name": contrib_node.get("name") or "",
+            "ImageUrl": _author_picture(contrib_node.get("profileImageUrl")),
+        }],
     }
 
 
@@ -386,12 +391,25 @@ def _work_authors(author_foreign_id: int, editions: list[dict], books: list[dict
         for c in e.get("Contributors") or []
         if c.get("Name")
     }
+    # The picture shows in search results for an author not yet in the library
+    pictures = {
+        c["ForeignId"]: c["ImageUrl"]
+        for e in editions
+        for c in e.get("Contributors") or []
+        if c.get("ImageUrl")
+    }
     ids = [author_foreign_id] + [c["ForeignId"] for b in books for c in b.get("Contributors") or []]
     return [
-        {"ForeignId": i, "Name": names.get(i, ""), "KCA": ""}
+        {"ForeignId": i, "Name": names.get(i, ""), "KCA": "", "ImageUrl": pictures.get(i, "")}
         for i in dict.fromkeys(ids)
         if i
-    ] or [{"ForeignId": author_foreign_id, "Name": "", "KCA": ""}]
+    ] or [{"ForeignId": author_foreign_id, "Name": "", "KCA": "", "ImageUrl": ""}]
+
+
+def _author_picture(url: Optional[str]) -> str:
+    """An author's picture, or "" for Goodreads' placeholder for authors without one."""
+    url = (url or "").strip()
+    return "" if "nophoto" in url else url
 
 
 # ---------------------------------------------------------------------------

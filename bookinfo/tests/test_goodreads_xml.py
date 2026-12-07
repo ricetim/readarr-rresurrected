@@ -42,7 +42,8 @@ class TestBookShow:
         assert book["RatingCount"] == 711760
         assert book["AverageRating"] == 4.25
         assert book["ReleaseDate"].startswith("2006-11-28")
-        assert book["Contributors"] == [{"ForeignId": 1654, "Role": "Author", "Name": "Terry Pratchett"}]
+        assert book["Contributors"] == [{"ForeignId": 1654, "Role": "Author", "Name": "Terry Pratchett",
+                                         "ImageUrl": "https://images.gr-assets.com/authors/1235562205p5/1654.jpg"}]
 
     def test_maps_the_work(self):
         node = node_from_book_show(BOOK_SHOW)
@@ -66,7 +67,10 @@ class TestAuthorList:
         assert [n["legacyId"] for n in nodes] == [54493401, 18007564, 34928122]
         assert [n["work"]["legacyId"] for n in nodes] == [79106958, 21825181, 56402016]
         assert nodes[0]["titlePrimary"] == "Project Hail Mary"
-        assert nodes[0]["primaryContributorEdge"]["node"] == {"legacyId": 6540057, "name": "Andy Weir"}
+        assert nodes[0]["primaryContributorEdge"]["node"] == {
+            "legacyId": 6540057, "name": "Andy Weir",
+            "profileImageUrl": "https://images.gr-assets.com/authors/1382592903p5/6540057.jpg",
+        }
 
 
 class TestSeriesList:
@@ -448,3 +452,27 @@ class TestReviewRegressions:
         monkeypatch.delenv("BOOKINFO_XML_RATE", raising=False)
         client = GoodreadsClient(rate=3)
         assert client._xml_rate_limiter._min_interval >= 1.0
+
+
+class TestAuthorPortraits:
+    """Search results showed no portrait for an author not yet in the library: the authors sent
+    with a search carried no picture, though Goodreads' book data has one."""
+
+    def test_xml_books_carry_their_authors_picture(self):
+        node = node_from_book_show(BOOK_SHOW)
+        work = map_work(node, [map_book(node, 1654)], 1654)
+
+        assert work["Authors"][0]["ImageUrl"] == "https://images.gr-assets.com/authors/1235562205p5/1654.jpg"
+
+    def test_graphql_books_carry_their_authors_picture(self):
+        node = node_from_book_show(BOOK_SHOW)
+        node["primaryContributorEdge"]["node"] = {"legacyId": 1654, "name": "Terry Pratchett", "profileImageUrl": "https://images.gr-assets.com/authors/x/1654.jpg"}
+        work = map_work(node, [map_book(node, 1654)], 1654)
+
+        assert work["Authors"][0]["ImageUrl"] == "https://images.gr-assets.com/authors/x/1654.jpg"
+
+    def test_goodreads_placeholder_pictures_are_left_out(self):
+        show = BOOK_SHOW.replace("https://images.gr-assets.com/authors/1235562205p5/1654.jpg", "https://s.gr-assets.com/assets/nophoto/user/u_200x266.png")
+        node = node_from_book_show(show)
+
+        assert map_work(node, [map_book(node, 1654)], 1654)["Authors"][0]["ImageUrl"] == ""
