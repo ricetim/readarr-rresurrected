@@ -13,7 +13,7 @@ from typing import Any, Callable, Coroutine, Optional
 import httpx
 
 import google_books
-from goodreads_xml import node_from_book_show, parse_author_list, parse_search, series_by_work
+from goodreads_xml import node_from_book_show, parse_author_list, parse_search, parse_series_list
 from hardcover import HardcoverClient
 from open_library import OpenLibraryClient
 
@@ -211,9 +211,12 @@ def _parse_date(publication_time) -> tuple[Optional[str], Optional[str]]:
         # String input parsing
         s_val = str(publication_time).strip()
         if len(s_val) >= 10 and s_val[:4].isdigit():
-            # Basic sanity check that string starts with a 4-digit year
-            year = int(s_val[:4])
-            if 1 <= year <= 2100:
+            # A date Readarr can't parse reads as year 1 there, so only a valid one is passed on
+            try:
+                parsed = datetime.date.fromisoformat(s_val[:10])
+            except ValueError:
+                parsed = None
+            if parsed and 1 <= parsed.year <= 2100:
                 raw = s_val[:10]
 
     if not raw:
@@ -414,7 +417,7 @@ class GoodreadsBlockedError(RuntimeError):
 
 def _graphql_operation(query: str) -> str:
     """The query's root field, such as getBookByLegacyId: the firewall blocks some, not all."""
-    m = re.search(r"\b(get[A-Za-z]+)\s*\(", query)
+    m = re.search(r"\b(get[A-Za-z]+|searchResults)\s*\(", query)
     return m.group(1) if m else "graphql"
 
 
@@ -463,6 +466,8 @@ class GoodreadsClient:
         self._blocked_until: dict[str, float] = {}
         # Goodreads' XML API answers some requests with a 503 error page; wait before retrying
         self.xml_retry_delay = 2.0
+        # Goodreads' XML API terms allowed one request a second; BOOKINFO_GR_RATE is for GraphQL
+        self._xml_rate_limiter = RateLimiter(min(rate, float(os.getenv("BOOKINFO_XML_RATE", "1"))))
         # The last resorts for a search result's details, which need the hit's Goodreads ids:
         # Hardcover, with an API key, then Open Library
         api_key = os.getenv("HARDCOVER_API_KEY", "").strip()
@@ -696,7 +701,7 @@ class GoodreadsClient:
         """An XML API response's text, or None for a 404."""
         self.check_not_blocked("xml api")
         for attempt in range(3):
-            await self._rate_limiter.acquire()
+            await self._xml_rate_limiter.acquire()
             response = await self._client.get(f"{XML_BASE}{path}", params={**(params or {}), "key": XML_KEY})
             if response.status_code == 404:
                 return None
@@ -706,6 +711,11 @@ class GoodreadsClient:
                 await asyncio.sleep(self.xml_retry_delay * (attempt + 1))
                 continue
             response.raise_for_status()
+            # Anything but XML, such as an empty 202 (bot mitigation) or a sign-in page, is a
+            # failure: read as "no book" or "no series" it would make Readarr delete data
+            body = response.text.lstrip()
+            if response.status_code != 200 or not (body.startswith("<?xml") or body.startswith("<GoodreadsResponse")):
+                raise GoodreadsDataError(f"Goodreads' XML API answered HTTP {response.status_code} without XML for {path}")
             return response.text
         return None
 
@@ -721,11 +731,13 @@ class GoodreadsClient:
         results = []
         for legacy_id in legacy_ids:
             text = await self._xml_get(f"/book/show/{legacy_id}.xml")
-            node = node_from_book_show(text) if text else None
-            if node:
-                results.append(node)
-            else:
+            if text is None:
                 logger.info("Goodreads' XML API has no book %s", legacy_id)
+                continue
+            node = node_from_book_show(text)
+            if node is None:
+                raise GoodreadsDataError(f"Goodreads' XML API answered book {legacy_id} without a book")
+            results.append(node)
         return results
 
     async def _xml_author_page(self, author_id: int, page: int) -> tuple[str, list[dict], int, int]:
@@ -734,11 +746,19 @@ class GoodreadsClient:
             raise LookupError("Author not found in Goodreads")
         return parse_author_list(text)
 
-    async def _xml_author_series(self, author_id: int) -> dict[int, list[dict]]:
-        # A complete payload without series would read as the author having none, and
-        # Readarr would drop every series link: a failure here fails the author
+    async def _xml_author_series(self, author_id: int) -> tuple[dict[int, list[dict]], bool]:
+        """The author's series by work id, and whether the list may be cut short.
+
+        A complete payload without series would read as the author having none, and Readarr
+        would drop every series link: a failure here fails the author.
+        """
         text = await self._xml_get(f"/series/list/{author_id}.xml")
-        return series_by_work(text) if text else {}
+        if text is None:
+            raise GoodreadsDataError(f"Goodreads' XML API has no series list for author {author_id}")
+        try:
+            return parse_series_list(text)
+        except ValueError as exc:
+            raise GoodreadsDataError(f"Goodreads' XML API answered author {author_id}'s series list without one") from exc
 
     async def _xml_works(self, nodes: list[dict], author_id: int, series: dict[int, list[dict]]) -> dict[int, dict]:
         """The author's works among author/list nodes, one per work, its most-rated listing."""
@@ -786,7 +806,7 @@ class GoodreadsClient:
     ) -> tuple[dict, Optional[str]]:
         logger.info("Goodreads blocks author queries; fetching author %d from its XML API", author_id)
         name, nodes, end, total = await self._xml_author_page(author_id, 1)
-        series = await self._xml_author_series(author_id)
+        series, series_cut_short = await self._xml_author_series(author_id)
         works_by_id = await self._xml_works(nodes, author_id, series)
         author_dict = {
             "ForeignId": author_id,
@@ -798,22 +818,45 @@ class GoodreadsClient:
             "Works": list(works_by_id.values()),
             "Series": _build_series(works_by_id),
             "TotalBookCount": total,
+            # Readarr deletes no series link the list might have been cut before
+            "SeriesIncomplete": series_cut_short,
         }
         return author_dict, ("xml:2" if nodes and end < total else None)
 
     async def _xml_author_rest(
         self, author_id: int, works_by_id: dict[int, dict], page: int, on_progress: Optional[Callable]
-    ) -> None:
-        """Add the author's works from author/list pages from page on, with their series."""
-        series = await self._xml_author_series(author_id)
+    ) -> bool:
+        """Add the author's works from author/list pages from page on, with their series.
+
+        Works already fetched are kept: from GraphQL they have all their editions, and the list
+        is sorted by popularity, so an earlier page's listing is the more-rated one. Returns
+        whether the series list may be cut short.
+        """
+        series, series_cut_short = await self._xml_author_series(author_id)
         for _ in range(200):
             _name, nodes, end, total = await self._xml_author_page(author_id, page)
-            works_by_id.update(await self._xml_works(nodes, author_id, series))
+            for work_id, work in (await self._xml_works(nodes, author_id, series)).items():
+                works_by_id.setdefault(work_id, work)
             if on_progress:
                 on_progress(works_by_id, total)
             if not nodes or end >= total:
-                return
+                break
             page += 1
+        return series_cut_short
+
+    async def _finish_from_xml(
+        self,
+        author_id: int,
+        partial_data: dict,
+        works_by_id: dict[int, dict],
+        page: int,
+        on_progress: Optional[Callable],
+        google_supplement_fn: Optional[Callable],
+    ) -> dict:
+        """Complete the author from author/list pages from page on."""
+        series_cut_short = await self._xml_author_rest(author_id, works_by_id, page, on_progress)
+        partial_data = {**partial_data, "SeriesIncomplete": bool(partial_data.get("SeriesIncomplete")) or series_cut_short}
+        return await self._finish_author(author_id, partial_data, works_by_id, google_supplement_fn)
 
     async def resolve_author_xml(self, author_id: int) -> tuple[str, str, str, str]:
         """(kca, name, image_url, about) from the author's XML profile; see author_profile."""
@@ -1186,6 +1229,8 @@ class GoodreadsClient:
             return results
         except LookupError:
             return []
+        except GoodreadsBlockedError:
+            return await self._xml_search(query)
         except Exception as exc:
             logger.warning("Author-field search fallback failed for %r: %s", query, exc)
             return []
@@ -1216,21 +1261,24 @@ class GoodreadsClient:
 
         # The first page came from the XML API; the rest does too
         if first_page_next_token and first_page_next_token.startswith("xml:"):
-            await self._xml_author_rest(author_id, works_by_id, int(first_page_next_token[4:]), on_progress)
-            return await self._finish_author(author_id, partial_data, works_by_id, google_supplement_fn)
+            return await self._finish_from_xml(
+                author_id, partial_data, works_by_id, int(first_page_next_token[4:]), on_progress, google_supplement_fn
+            )
 
         # --- Phase 1: collect all remaining work IDs (lightweight — no book details) ---
         # This gives us an accurate filtered total before any detail fetching begins.
         all_pending: list[dict] = []
         token = first_page_next_token
         while token:
+            # Blocked partway: the XML author list serves the rest of the author. Any other
+            # failure fails the background fetch, which Readarr is told about; delivering the
+            # pages so far as complete would make it delete the rest's series links.
             try:
                 works_page, token = await self.get_author_works_page(
                     kca=kca, author_id=author_id, token=token
                 )
-            except Exception:
-                logger.warning("getWorksByContributor page failed for author %d, stopping at %d pending", author_id, len(all_pending))
-                token = None
+            except GoodreadsBlockedError:
+                return await self._finish_from_xml(author_id, partial_data, works_by_id, 1, on_progress, google_supplement_fn)
             for w in works_page:
                 if w.get("legacyId") and w["legacyId"] not in works_by_id:
                     all_pending.append(w)
@@ -1287,8 +1335,7 @@ class GoodreadsClient:
                 book_results = await self._batch_graphql(batch_ids)
             except GoodreadsBlockedError:
                 # Blocked partway: the XML author list serves the rest of the author
-                await self._xml_author_rest(author_id, works_by_id, 1, on_progress)
-                return await self._finish_author(author_id, partial_data, works_by_id, google_supplement_fn)
+                return await self._finish_from_xml(author_id, partial_data, works_by_id, 1, on_progress, google_supplement_fn)
 
             # Fetch editions for all works in this batch concurrently.
             enriched = await asyncio.gather(*(_enrich_work(b) for b in book_results))

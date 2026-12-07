@@ -109,6 +109,7 @@ not built.
 | `GOOGLE_BOOKS_API_KEY` | *(empty)* | Optional. Improves ebook edition discovery for books with incomplete Goodreads records. [Get a key](https://developers.google.com/books/docs/v1/using#APIKey). |
 | `HARDCOVER_API_KEY` | *(empty)* | Optional. When neither Goodreads API returns a search result's book, `bookinfo` looks it up on Hardcover, with that edition's ISBN, format, language and cover, before falling back to Open Library. Create a key in your [Hardcover account settings](https://hardcover.app/account/api). |
 | `BOOKINFO_GR_RATE` | `3` | Goodreads requests **per second**. Lower it if you see rate-limit errors. |
+| `BOOKINFO_XML_RATE` | `1` | Requests per second to Goodreads' XML API, which `bookinfo` falls back to while Goodreads blocks its main API. |
 | `BOOKINFO_BLOCK_COOLDOWN` | `900` | Seconds `bookinfo` stops sending a kind of Goodreads request after Goodreads blocks it, instead of sending more into the block. |
 | `BOOKINFO_CONTACT` | the repository URL | Contact named in the User-Agent `bookinfo` sends to Open Library and Hardcover, which ask API clients to identify themselves. |
 | `BOOKINFO_BATCH_SIZE` | `20` | Works fetched per batch during background pagination. |

@@ -294,3 +294,157 @@ class TestLanguagesOfTranslatedWorks:
         assert languages["Project Hail Mary"] == ""
         assert book_show.call_count == 1
         await client.close()
+
+
+from goodreads import GoodreadsDataError, _parse_date
+from goodreads_xml import _date, parse_search
+
+
+class TestReviewRegressions:
+    """Problems found in review of the XML fallback before 11.3.5."""
+
+    def test_titles_leave_out_the_series(self):
+        """XML titles carry the series ("Mort (Discworld, #4; Death, #1)"); GraphQL's don't."""
+        text = AUTHOR_LIST.replace("<title>Project Hail Mary</title>", "<title>Project Hail Mary (Hail Mary, #1)</title>")
+        _name, nodes, _end, _total = parse_author_list(text)
+        work = map_work(nodes[0], [map_book(nodes[0], 6540057)], 6540057)
+        assert work["Title"] == "Project Hail Mary"
+        assert work["Books"][0]["Title"] == "Project Hail Mary"
+
+    def test_a_series_suffix_is_removed_when_there_is_no_title_without_series(self):
+        show = BOOK_SHOW.replace(
+            "<title>Good Omens: The Nice and Accurate Prophecies of Agnes Nutter, Witch</title>",
+            "<title>Good Omens: The Nice and Accurate Prophecies of Agnes Nutter, Witch (Good Omens, #1)</title>")
+        node = node_from_book_show(show)
+        assert node["title"] == "Good Omens: The Nice and Accurate Prophecies of Agnes Nutter, Witch"
+        assert node["titlePrimary"] == "Good Omens"
+
+    def test_search_titles_leave_out_the_series(self):
+        hits = parse_search(SEARCH.replace("<title>Project Hail Mary</title>", "<title>Project Hail Mary (Hail Mary, #1)</title>"))
+        assert hits[0]["Title"] == "Project Hail Mary"
+
+    @respx.mock
+    async def test_switching_to_xml_partway_keeps_the_works_already_fetched(self, monkeypatch):
+        """Replacing them with single-edition XML works would make Readarr drop their editions."""
+        client = GoodreadsClient(rate=1000)
+        gql_work = {"ForeignId": 79106958, "Title": "Project Hail Mary",
+                    "Books": [{"ForeignId": i, "Contributors": [{"ForeignId": 6540057}]} for i in (1, 2, 3, 4, 5)], "Series": []}
+        partial = {"ForeignId": 6540057, "Name": "Andy Weir", "Works": [gql_work], "Series": []}
+
+        async def works_page(kca, author_id, token):
+            return [{"legacyId": 777, "workKca": "kca://work/x"}], None
+
+        async def blocked(ids):
+            raise GoodreadsBlockedError("getBookByLegacyId", 900)
+
+        monkeypatch.setattr(client, "get_author_works_page", works_page)
+        monkeypatch.setattr(client, "_batch_graphql", blocked)
+        respx.get(f"{XML_BASE}/author/list/6540057").mock(return_value=_xml(AUTHOR_LIST.replace('total="93"', 'total="30"')))
+        respx.get(f"{XML_BASE}/series/list/6540057.xml").mock(return_value=_xml(SERIES_LIST))
+
+        done = await client.complete_author_background(6540057, partial, "kca://author/x", first_page_next_token="tok")
+
+        hail_mary = next(w for w in done["Works"] if w["ForeignId"] == 79106958)
+        assert [b["ForeignId"] for b in hail_mary["Books"]] == [1, 2, 3, 4, 5]
+        await client.close()
+
+    @respx.mock
+    async def test_a_later_page_does_not_replace_a_more_rated_listing(self):
+        client = GoodreadsClient(rate=1000)
+        p1 = AUTHOR_LIST.replace('total="93"', 'total="60"')
+        p2 = (AUTHOR_LIST.replace('start="1" end="30" total="93"', 'start="31" end="60" total="60"')
+              .replace("<id>54493401</id>", "<id>999</id>")
+              .replace("<ratings_count>1963718</ratings_count>", "<ratings_count>5</ratings_count>"))
+        pages = iter([_xml(p1), _xml(p2)])
+        respx.get(f"{XML_BASE}/author/list/6540057").mock(side_effect=lambda request: next(pages))
+        respx.get(f"{XML_BASE}/series/list/6540057.xml").mock(return_value=_xml(SERIES_LIST))
+        works: dict = {}
+
+        await client._xml_author_rest(6540057, works, 1, None)
+
+        assert works[79106958]["Books"][0]["ForeignId"] == 54493401
+        await client.close()
+
+    @respx.mock
+    @pytest.mark.parametrize("response", [httpx.Response(202, text=""), httpx.Response(200, text="<html>Sign in</html>"), httpx.Response(404, text="")])
+    async def test_an_unusable_series_list_fails_the_author(self, response):
+        """Read as "no series", it would make Readarr delete every series link of the author."""
+        client = GoodreadsClient(rate=1000)
+        respx.get(f"{XML_BASE}/series/list/6540057.xml").mock(return_value=response)
+        with pytest.raises(GoodreadsDataError):
+            await client._xml_author_series(6540057)
+        await client.close()
+
+    @respx.mock
+    async def test_an_empty_book_answer_is_an_error_not_a_missing_book(self):
+        """Read as missing, Readarr would be told the book was removed from Goodreads."""
+        client = GoodreadsClient(rate=1000)
+        respx.post(GRAPHQL_URL).mock(return_value=httpx.Response(200, json=WAF))
+        respx.get(f"{XML_BASE}/book/show/12067.xml").mock(return_value=httpx.Response(202, text=""))
+        with pytest.raises(GoodreadsDataError):
+            await client.batch_graphql([12067])
+        await client.close()
+
+    @respx.mock
+    async def test_a_blocked_author_name_search_falls_back_to_the_xml_api(self):
+        client = GoodreadsClient(rate=1000)
+        not_found = {"errors": [{"errorType": "RESOURCE_NOT_FOUND"}]}
+        respx.post(GRAPHQL_URL).mock(side_effect=[httpx.Response(200, json=not_found), httpx.Response(200, json=WAF)])
+        xml = respx.get(f"{XML_BASE}/search/index.xml").mock(return_value=_xml(SEARCH))
+
+        results = await client.search("Kathryn Paige Harden")
+
+        assert xml.called and results
+        assert "searchResults" in client._blocked_until
+        await client.close()
+
+    @respx.mock
+    async def test_a_blocked_works_listing_partway_switches_to_the_xml_api(self, monkeypatch):
+        client = GoodreadsClient(rate=1000)
+
+        async def works_page(kca, author_id, token):
+            raise GoodreadsBlockedError("getWorksByContributor", 900)
+
+        monkeypatch.setattr(client, "get_author_works_page", works_page)
+        respx.get(f"{XML_BASE}/author/list/6540057").mock(return_value=_xml(AUTHOR_LIST.replace('total="93"', 'total="30"')))
+        respx.get(f"{XML_BASE}/series/list/6540057.xml").mock(return_value=_xml(SERIES_LIST))
+
+        done = await client.complete_author_background(6540057, {"Name": "Andy Weir", "Works": []}, "kca", first_page_next_token="tok")
+
+        assert len(done["Works"]) == 3
+        await client.close()
+
+    @respx.mock
+    async def test_a_series_list_that_may_be_cut_short_is_flagged(self):
+        """series/list stops at 300 entries; a series missing from it may still exist."""
+        many = SERIES_LIST.replace("</series_works>", "".join(
+            f"<series_work><id>{i}</id><user_position>1</user_position><series><id>{i}</id><title>S{i}</title></series>"
+            f"<work><id>{i}</id></work></series_work>" for i in range(1000, 1294)) + "</series_works>")
+        respx.post(GRAPHQL_URL).mock(return_value=httpx.Response(200, json=WAF))
+        respx.get(f"{XML_BASE}/author/list/6540057").mock(return_value=_xml(AUTHOR_LIST.replace('total="93"', 'total="30"')))
+        respx.get(f"{XML_BASE}/series/list/6540057.xml").mock(return_value=_xml(many))
+        client = GoodreadsClient(rate=1000)
+
+        author, _ = await client.fetch_author_fast_path(author_id=6540057, author_name="", author_kca="")
+
+        assert author["SeriesIncomplete"] is True
+        await client.close()
+
+    @pytest.mark.parametrize("year,month,day,expected", [
+        ("2001", "2", "14", "2001-02-14"),
+        ("2001", "2", "30", "2001-02-01"),
+        ("2001", "13", "1", "2001-01-01"),
+        ("20221", "", "", None),
+        ("0", "", "", None),
+    ])
+    def test_dates_are_valid_or_left_out(self, year, month, day, expected):
+        assert _date(year, month, day) == expected
+
+    def test_an_invalid_date_string_is_no_date(self):
+        assert _parse_date("1950-00-00") == (None, None)
+
+    def test_xml_requests_keep_to_one_a_second(self, monkeypatch):
+        """Goodreads' XML API terms allowed one request a second; BOOKINFO_GR_RATE is for GraphQL."""
+        monkeypatch.delenv("BOOKINFO_XML_RATE", raising=False)
+        client = GoodreadsClient(rate=3)
+        assert client._xml_rate_limiter._min_interval >= 1.0

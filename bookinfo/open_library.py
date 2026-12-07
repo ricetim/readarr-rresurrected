@@ -61,17 +61,20 @@ class OpenLibraryClient:
 
     async def _find_work(self, edition_id: int, hint: dict) -> Optional[dict]:
         """The Open Library work for a Goodreads edition: by its id, else by title and author."""
-        docs = await self._search({"q": f"id_goodreads:{edition_id}", "limit": 1})
-        if docs:
-            return docs[0]
-
-        docs = await self._search({"title": _short(hint["title"]), "author": hint["author_name"], "limit": 5})
         wanted_title = _short(hint["title"])
         wanted_author = _normalize(hint["author_name"])
+
+        def by_author(doc: dict) -> bool:
+            return any(_normalize(a) == wanted_author for a in doc.get("author_name") or [])
+
+        # Open Library's Goodreads ids are entered by people and can be wrong; the author must agree
+        docs = await self._search({"q": f"id_goodreads:{edition_id}", "limit": 1})
+        if docs and by_author(docs[0]):
+            return docs[0]
+
+        docs = await self._search({"title": wanted_title, "author": hint["author_name"], "limit": 5})
         for doc in docs:
-            same_title = _short(doc.get("title", "")) == wanted_title
-            same_author = any(_normalize(a) == wanted_author for a in doc.get("author_name") or [])
-            if same_title and same_author:
+            if _short(doc.get("title", "")) == wanted_title and by_author(doc):
                 return doc
         return None
 

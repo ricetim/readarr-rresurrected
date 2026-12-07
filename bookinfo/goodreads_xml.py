@@ -7,7 +7,9 @@ serves both. The XML API has no inline editions, so works come with the one edit
 """
 from __future__ import annotations
 
+import datetime
 import logging
+import re
 import xml.etree.ElementTree as ET
 from typing import Optional
 
@@ -44,12 +46,30 @@ def _float(value: str) -> float:
         return 0.0
 
 
+# The XML API's titles carry the series, "Mort (Discworld, #4; Death, #1)"; GraphQL's don't
+_SERIES_SUFFIX = re.compile(r"\s*\([^()]*#\s*[\d.]+[^()]*\)\s*$")
+
+
+def _strip_series(title: str) -> str:
+    return _SERIES_SUFFIX.sub("", title).strip()
+
+
 def _date(year: str, month: str, day: str) -> Optional[str]:
-    """An ISO date, which goodreads._parse_date accepts like the GraphQL API's timestamps."""
+    """A valid ISO date, which goodreads._parse_date accepts like the GraphQL API's timestamps.
+
+    An impossible day or month falls back to the month or year rather than to a date Readarr
+    can't parse, which it would read as year 1.
+    """
     y = _int(year)
-    if not y:
+    if not y or not 1 <= y <= 2100:
         return None
-    return f"{y:04d}-{_int(month) or 1:02d}-{_int(day) or 1:02d}"
+    m, d = _int(month) or 1, _int(day) or 1
+    for mm, dd in ((m, d), (m, 1), (1, 1)):
+        try:
+            return datetime.date(y, mm, dd).isoformat()
+        except ValueError:
+            continue
+    return None
 
 
 def _parse(text: str) -> Optional[ET.Element]:
@@ -87,7 +107,7 @@ def _series_entry(series_id: str, title: str, position: str) -> dict:
 def _node(book: ET.Element, series: Optional[list[dict]] = None) -> dict:
     """A GraphQL-shaped book node from a <book> of book/show or author/list."""
     legacy_id = _int(_text(book, "id")) or 0
-    title = _text(book, "title")
+    title = _text(book, "title_without_series") or _strip_series(_text(book, "title"))
     primary = _primary_author(book)
     average = _float(_text(book, "average_rating"))
     ratings = _int(_text(book, "ratings_count")) or 0
@@ -108,7 +128,7 @@ def _node(book: ET.Element, series: Optional[list[dict]] = None) -> dict:
         "legacyId": legacy_id,
         "id": _text(book, "uri"),
         "title": title,
-        "titlePrimary": _text(book, "title_without_series") or title,
+        "titlePrimary": title.split(":", 1)[0].strip(),
         "webUrl": _text(book, "url") or _text(book, "link") or f"https://www.goodreads.com/book/show/{legacy_id}",
         "imageUrl": "" if "nophoto" in image else image,
         "description": _text(book, "description"),
@@ -166,8 +186,17 @@ def parse_author_list(text: str) -> tuple[str, list[dict], int, int]:
     return _text(author, "name"), nodes, end or 0, total or 0
 
 
+# series/list answers with at most this many entries and has no further pages
+SERIES_LIST_LIMIT = 300
+
+
 def series_by_work(text: str) -> dict[int, list[dict]]:
     """An author's series/list as bookSeries entries by work id."""
+    return parse_series_list(text)[0]
+
+
+def parse_series_list(text: str) -> tuple[dict[int, list[dict]], bool]:
+    """An author's series/list as bookSeries entries by work id, and whether it may be cut short."""
     root = _parse(text)
     entries = root.find("series_works") if root is not None else None
     if entries is None:
@@ -181,7 +210,7 @@ def series_by_work(text: str) -> dict[int, list[dict]]:
             series.setdefault(work_id, []).append(
                 _series_entry(series_id, _text(sw.find("series"), "title"), _text(sw, "user_position"))
             )
-    return series
+    return series, len(list(entries)) >= SERIES_LIST_LIMIT
 
 
 def parse_search(text: str) -> list[dict]:
@@ -203,6 +232,6 @@ def parse_search(text: str) -> list[dict]:
             "WorkId": _int(_text(work, "id")) or 0,
             "AuthorId": _int(_text(author, "id")) or 0,
             "AuthorName": _text(author, "name"),
-            "Title": _text(book, "title"),
+            "Title": _strip_series(_text(book, "title")),
         })
     return hits
