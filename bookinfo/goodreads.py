@@ -740,9 +740,35 @@ class GoodreadsClient:
         text = await self._xml_get(f"/series/list/{author_id}.xml")
         return series_by_work(text) if text else {}
 
-    @staticmethod
-    def _xml_works(nodes: list[dict], author_id: int, series: dict[int, list[dict]]) -> dict[int, dict]:
+    async def _xml_works(self, nodes: list[dict], author_id: int, series: dict[int, list[dict]]) -> dict[int, dict]:
         """The author's works among author/list nodes, one per work, its most-rated listing."""
+        best = self._xml_primary_works(nodes, author_id, series)
+        await self._xml_fill_languages(list(best.values()))
+        return {wid: map_work(n, [map_book(n, author_id)], author_id) for wid, n in best.items()}
+
+    async def _xml_fill_languages(self, nodes: list[dict]) -> None:
+        """Languages for listed books whose titles suggest a translation.
+
+        author/list gives no language, and Goodreads files some translations as works of their
+        own; without one, Readarr's metadata profile can't filter them out. A title with
+        non-ASCII letters is usually a translation, and book/show has its language.
+        """
+        candidates = [n for n in nodes if not n["details"]["language"]["name"] and not n["title"].isascii()]
+        for node in candidates[:25]:
+            try:
+                text = await self._xml_get(f"/book/show/{node['legacyId']}.xml")
+            except GoodreadsBlockedError:
+                return
+            except httpx.HTTPError as exc:
+                logger.debug("No language for book %s: %s", node["legacyId"], exc)
+                continue
+            full = node_from_book_show(text) if text else None
+            if full:
+                node["details"]["language"] = full["details"]["language"]
+
+    @staticmethod
+    def _xml_primary_works(nodes: list[dict], author_id: int, series: dict[int, list[dict]]) -> dict[int, dict]:
+        """The author's book nodes among author/list nodes, one per work, its most-rated listing."""
         best: dict[int, dict] = {}
         for node in nodes:
             work_id = node["work"]["legacyId"]
@@ -753,7 +779,7 @@ class GoodreadsClient:
             node["bookSeries"] = series.get(work_id, [])
             if work_id not in best or node["stats"]["ratingsCount"] > best[work_id]["stats"]["ratingsCount"]:
                 best[work_id] = node
-        return {wid: map_work(n, [map_book(n, author_id)], author_id) for wid, n in best.items()}
+        return best
 
     async def _xml_author_fast_path(
         self, author_id: int, author_name: str, author_kca: str, author_image_url: str, author_description: str
@@ -761,7 +787,7 @@ class GoodreadsClient:
         logger.info("Goodreads blocks author queries; fetching author %d from its XML API", author_id)
         name, nodes, end, total = await self._xml_author_page(author_id, 1)
         series = await self._xml_author_series(author_id)
-        works_by_id = self._xml_works(nodes, author_id, series)
+        works_by_id = await self._xml_works(nodes, author_id, series)
         author_dict = {
             "ForeignId": author_id,
             "Kca": author_kca,
@@ -782,7 +808,7 @@ class GoodreadsClient:
         series = await self._xml_author_series(author_id)
         for _ in range(200):
             _name, nodes, end, total = await self._xml_author_page(author_id, page)
-            works_by_id.update(self._xml_works(nodes, author_id, series))
+            works_by_id.update(await self._xml_works(nodes, author_id, series))
             if on_progress:
                 on_progress(works_by_id, total)
             if not nodes or end >= total:

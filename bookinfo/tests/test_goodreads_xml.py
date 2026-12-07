@@ -270,3 +270,27 @@ class TestSearchWhenGraphqlIsBlocked:
             {"BookId": 58007522, "WorkId": 90898733, "Author": {"Id": 21121760}},
         ]
         await client.close()
+
+
+class TestLanguagesOfTranslatedWorks:
+    """author/list gives no language, and Goodreads files some translations as works of their own;
+    without a language Readarr's metadata profile can't filter them out."""
+
+    @respx.mock
+    async def test_a_title_with_non_ascii_letters_gets_its_language_from_book_show(self):
+        respx.post(GRAPHQL_URL).mock(return_value=httpx.Response(200, json=WAF))
+        listed = AUTHOR_LIST.replace("<title>Artemis</title>", "<title>Ledigs legendäres Lesevergnügen</title>") \
+                            .replace("<title_without_series>Artemis</title_without_series>", "<title_without_series>Ledigs legendäres Lesevergnügen</title_without_series>")
+        respx.get(f"{XML_BASE}/author/list/6540057").mock(return_value=_xml(listed))
+        respx.get(f"{XML_BASE}/series/list/6540057.xml").mock(return_value=_xml(SERIES_LIST))
+        german = BOOK_SHOW.replace("<language_code>eng</language_code>", "<language_code>ger</language_code>")
+        book_show = respx.get(url__regex=rf"{XML_BASE}/book/show/.*").mock(return_value=_xml(german))
+        client = GoodreadsClient(rate=1000)
+
+        author, _ = await client.fetch_author_fast_path(author_id=6540057, author_name="", author_kca="")
+
+        languages = {w["Title"]: w["Books"][0]["Language"] for w in author["Works"]}
+        assert languages["Ledigs legendäres Lesevergnügen"] == "German"
+        assert languages["Project Hail Mary"] == ""
+        assert book_show.call_count == 1
+        await client.close()
