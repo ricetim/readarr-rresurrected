@@ -160,3 +160,6 @@ _temp_*/**/*
 __pycache__/
 *.py[cod]
 .pytest_cache/
+
+# Local secrets, such as a Hardcover API token
+.env

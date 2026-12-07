@@ -1,0 +1,76 @@
+{
+ "data": {
+  "book_mappings": [
+   {
+    "external_id": "12067",
+    "book": {
+     "id": 434342,
+     "title": "Good Omens: The Nice and Accurate Prophecies of Agnes Nutter, Witch",
+     "subtitle": "The Nice and Accurate Prophecies of Agnes Nutter, Witch",
+     "description": "Armageddon only happens once, you know. They don't let you go around again until you get it right.\r\n\r\nAccording to the Nice and Accurate Prophecies of Agnes Nut",
+     "release_year": 1990,
+     "release_date": "1990-01-01",
+     "rating": 4.166938908853316,
+     "ratings_count": 3061,
+     "image": {
+      "url": "https://assets.hardcover.app/edition/25781438/e82f7695d3fb5f077c3a997a1359c639fdf7f891.jpeg"
+     }
+    },
+    "edition": {
+     "id": 25781438,
+     "title": "Good Omens: The Nice and Accurate Prophecies of Agnes Nutter, Witch",
+     "subtitle": null,
+     "isbn_13": "9780060853983",
+     "asin": "0060853980",
+     "pages": 491,
+     "release_date": "2006-11-28",
+     "edition_format": "Paperback",
+     "language": {
+      "language": "English"
+     },
+     "image": {
+      "url": "https://assets.hardcover.app/edition/25781438/e82f7695d3fb5f077c3a997a1359c639fdf7f891.jpeg"
+     },
+     "publisher": {
+      "name": "HarperCollins Publishers"
+     }
+    }
+   },
+   {
+    "external_id": "54493401",
+    "book": {
+     "id": 427578,
+     "title": "Project Hail Mary",
+     "subtitle": "A Novel",
+     "description": "Ryland Grace is the sole survivor on a desperate, last-chance mission—and if he fails, humanity and the earth itself will perish.\n\nExcept that right now, he doe",
+     "release_year": 2021,
+     "release_date": "2021-01-01",
+     "rating": 4.5111374651954215,
+     "ratings_count": 9697,
+     "image": {
+      "url": "https://assets.hardcover.app/editions/3274049/8741341047797682-91mYu67RfUL._SL1500_.jpg"
+     }
+    },
+    "edition": {
+     "id": 3274049,
+     "title": "Project Hail Mary",
+     "subtitle": null,
+     "isbn_13": "9780593135204",
+     "asin": "0593135202",
+     "pages": 476,
+     "release_date": "2021-05-04",
+     "edition_format": "Hardcover",
+     "language": {
+      "language": "English"
+     },
+     "image": {
+      "url": "https://assets.hardcover.app/editions/3274049/8741341047797682-91mYu67RfUL._SL1500_.jpg"
+     },
+     "publisher": {
+      "name": "Ballantine Books"
+     }
+    }
+   }
+  ]
+ }
+}

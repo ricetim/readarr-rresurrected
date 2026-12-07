@@ -59,7 +59,16 @@ It fetches from Goodreads' GraphQL and XML APIs (the query shapes are replicated
   must not delete anything: an entity missing from a partial payload may simply not have arrived
   yet. `RefreshBookService` never deletes books, and `RefreshSeriesService` skips deletions while
   `Author.IsPartial` is set.
-- Env vars: `GOOGLE_BOOKS_API_KEY`, `BOOKINFO_LOG_DIR`, `BOOKINFO_LOG_KEEP`, `BOOKINFO_GR_RATE` (Goodreads req/sec), `BOOKINFO_BATCH_SIZE`.
+- Env vars: `GOOGLE_BOOKS_API_KEY`, `HARDCOVER_API_KEY`, `BOOKINFO_LOG_DIR`, `BOOKINFO_LOG_KEEP`, `BOOKINFO_GR_RATE` (Goodreads req/sec), `BOOKINFO_BATCH_SIZE`, `BOOKINFO_BLOCK_COOLDOWN`, `BOOKINFO_CONTACT`.
+- Since 2026-12-03 Goodreads' firewall blocks GraphQL book (and sometimes author) queries from
+  non-browser clients (`WAFForbiddenException`, often in a 200 body); search still passes. Lookups
+  fall back in order: GraphQL, then Goodreads' XML API (`goodreads_xml.py`: book/show,
+  author/list, series/list, search/index; same Goodreads ids), then Hardcover (`hardcover.py`,
+  with `HARDCOVER_API_KEY`), then Open Library (`open_library.py`). Hardcover and Open Library
+  have no Goodreads work or author ids, so they serve only search results, using the ids the
+  search hit gave (`_search_hints`), and never authors. Every source is turned into GraphQL-shaped
+  nodes so `map_book`/`map_work` serve them all. Don't send a browser User-Agent to get past the
+  block.
 
 **How the C# side reaches it:** `src/NzbDrone.Core/MetadataSource/MetadataRequestBuilder.cs` reads
 the `READARR_METADATA_URL` env var, defaulting to `http://localhost:28202/{route}`. There is **no

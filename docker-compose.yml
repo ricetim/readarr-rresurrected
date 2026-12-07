@@ -9,6 +9,7 @@ services:
       - readarr-config:/config
     environment:
       - GOOGLE_BOOKS_API_KEY=${GOOGLE_BOOKS_API_KEY:-}
+      - HARDCOVER_API_KEY=${HARDCOVER_API_KEY:-}
     restart: unless-stopped
 
 volumes:

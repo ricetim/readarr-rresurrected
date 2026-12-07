@@ -14,6 +14,7 @@ import httpx
 
 import google_books
 from goodreads_xml import node_from_book_show, parse_author_list, parse_search, series_by_work
+from hardcover import HardcoverClient
 from open_library import OpenLibraryClient
 
 from models import classify_edition, dedup_editions
@@ -462,7 +463,10 @@ class GoodreadsClient:
         self._blocked_until: dict[str, float] = {}
         # Goodreads' XML API answers some requests with a 503 error page; wait before retrying
         self.xml_retry_delay = 2.0
-        # The last resort for a search result's details, which needs the hit's Goodreads ids
+        # The last resorts for a search result's details, which need the hit's Goodreads ids:
+        # Hardcover, with an API key, then Open Library
+        api_key = os.getenv("HARDCOVER_API_KEY", "").strip()
+        self.hardcover: Optional[HardcoverClient] = HardcoverClient(api_key) if api_key else None
         self.open_library = OpenLibraryClient()
         self._search_hints: dict[int, dict] = {}
         self._client = httpx.AsyncClient(timeout=30.0)
@@ -474,6 +478,8 @@ class GoodreadsClient:
     async def close(self) -> None:
         await self._client.aclose()
         await self.open_library.close()
+        if self.hardcover:
+            await self.hardcover.close()
 
     def _remember_hit(self, edition_id: int, work_id: int, author_id: int, author_name: str, title: str) -> None:
         """Keep a search hit's Goodreads ids, which an Open Library lookup can't give."""
@@ -636,8 +642,13 @@ class GoodreadsClient:
         except GoodreadsBlockedError as exc:
             blocked, found = exc, []
 
-        # The last resort, for search results neither Goodreads API returned
+        # The last resorts, for search results neither Goodreads API returned
         have = {n["legacyId"] for n in found}
+        if self.hardcover:
+            missing = [i for i in legacy_ids if i not in have]
+            from_hardcover = await self.hardcover.book_nodes(missing, self._search_hints)
+            found.extend(from_hardcover.values())
+            have.update(from_hardcover)
         for legacy_id in legacy_ids:
             hint = self._search_hints.get(legacy_id)
             if legacy_id not in have and hint:
