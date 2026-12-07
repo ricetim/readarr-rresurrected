@@ -25,6 +25,18 @@ All notable changes to the fork are recorded here.
 
 ### Fixed
 
+## [11.3.8] - 2026-12-07
+
+### Fixed
+
+- **Searches are fast again.** Since Goodreads started blocking its newer API, `bookinfo` filled in
+  each search result from Goodreads' older API, one book at a time at two to three seconds a
+  book, so a search for five books took 15 to 25 seconds. With a `HARDCOVER_API_KEY`, a search's
+  results now come from Hardcover in a single request, with authors' portraits from Goodreads'
+  search, and a search for "Neal Bascomb" takes about a second. Books Hardcover doesn't have, and
+  every search without a key, still use Goodreads' older API, but its requests now run side by
+  side, about twice as fast.
+
 ## [11.3.7] - 2026-12-07
 
 ### Fixed
