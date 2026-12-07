@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using FizzWare.NBuilder;
@@ -60,6 +61,21 @@ namespace NzbDrone.Core.Test.MusicTests.AuthorRepositoryTests
             saved.SortName.Should().Be("neil gaiman");
             saved.Overview.Should().Be("Neil Gaiman is the author of...");
             remote.Name.Should().Be("Neil Gaiman");
+        }
+
+        [Test]
+        public void upsert_many_should_keep_a_stored_death_date()
+        {
+            // The profile that gives it can fail on a refresh; the author is still dead
+            var stored = new AuthorMetadata { ForeignAuthorId = "1654", TitleSlug = "1654", Name = "Terry Pratchett", SortName = "terry pratchett", NameLastFirst = "Pratchett, Terry", SortNameLastFirst = "pratchett, terry", Died = new DateTime(2015, 3, 12, 7, 0, 0, DateTimeKind.Utc), Status = AuthorStatusType.Ended };
+            _authorMetadataRepo.UpsertMany(new List<AuthorMetadata> { stored });
+
+            var remote = new AuthorMetadata { ForeignAuthorId = "1654", TitleSlug = "1654", Name = "Terry Pratchett", SortName = "terry pratchett", NameLastFirst = "Pratchett, Terry", SortNameLastFirst = "pratchett, terry", Status = AuthorStatusType.Continuing };
+            _authorMetadataRepo.UpsertMany(new List<AuthorMetadata> { remote });
+
+            var saved = AllStoredModels.Single();
+            saved.Died.Should().Be(new DateTime(2015, 3, 12, 7, 0, 0, DateTimeKind.Utc));
+            saved.Status.Should().Be(AuthorStatusType.Ended);
         }
 
         [Test]

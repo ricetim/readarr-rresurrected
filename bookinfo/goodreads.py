@@ -739,47 +739,58 @@ class GoodreadsClient:
             page += 1
 
     async def resolve_author_xml(self, author_id: int) -> tuple[str, str, str, str]:
-        """Resolve Goodreads legacy author integer ID via XML API.
+        """(kca, name, image_url, about) from the author's XML profile; see author_profile."""
+        profile = await self.author_profile(author_id)
+        return profile["kca"], profile["name"], profile["image_url"], profile["about"]
 
-        Returns (kca, name, image_url, about) — all from a single XML request.
+    async def author_profile(self, author_id: int) -> dict:
+        """The author's XML profile: kca, name, image_url, about, born and died.
 
         The KCA is NOT at <author><uri>; it lives inside each <book>'s <authors>
         list. We scan each book's contributors until we find one whose name
         matches the top-level author name, then return that contributor's URI.
         This mirrors rreading-glasses' legacyAuthorIDtoKCA() logic.
+
+        born and died are ReleaseDate-style dates, or None: a death date tells Readarr
+        the author won't publish again.
         """
-        await self._rate_limiter.acquire()
-        url = f"{XML_BASE}/author/show/{author_id}.xml?key={XML_KEY}"
-        response = await self._client.get(url)
-        if response.status_code == 404:
-            return "", "", "", ""
-        response.raise_for_status()
+        empty = {"kca": "", "name": "", "image_url": "", "about": "", "born": None, "died": None}
+        text = await self._xml_get(f"/author/show/{author_id}.xml")
+        if text is None:
+            return empty
         try:
-            root = ET.fromstring(response.text)
-            author_el = root.find(".//author")
-            if author_el is None:
-                return "", "", "", ""
-            name = (author_el.findtext("name") or "").strip()
-            image_url = (author_el.findtext("image_url") or "").strip()
-            about = (author_el.findtext("about") or "").strip()
-
-            # KCA lives inside the books list, not the top-level author element
-            kca = ""
-            for book_el in author_el.findall("books/book"):
-                for contrib_el in book_el.findall("authors/author"):
-                    contrib_name = (contrib_el.findtext("name") or "").strip()
-                    if contrib_name == name:
-                        candidate = (contrib_el.findtext("uri") or "").strip()
-                        if candidate:
-                            kca = candidate
-                            break
-                if kca:
-                    break
-
-            return kca, name, image_url, about
+            root = ET.fromstring(text)
         except ET.ParseError:
             logger.warning("KCA XML parse error for author %d", author_id)
-            return "", "", "", ""
+            return empty
+        author_el = root.find(".//author")
+        if author_el is None:
+            return empty
+
+        name = (author_el.findtext("name") or "").strip()
+
+        # KCA lives inside the books list, not the top-level author element
+        kca = ""
+        for book_el in author_el.findall("books/book"):
+            for contrib_el in book_el.findall("authors/author"):
+                if (contrib_el.findtext("name") or "").strip() == name:
+                    kca = (contrib_el.findtext("uri") or "").strip()
+                    if kca:
+                        break
+            if kca:
+                break
+
+        def date(tag: str) -> Optional[str]:
+            return _parse_date((author_el.findtext(tag) or "").strip().replace("/", "-"))[0]
+
+        return {
+            "kca": kca,
+            "name": name,
+            "image_url": (author_el.findtext("image_url") or "").strip(),
+            "about": (author_el.findtext("about") or "").strip(),
+            "born": date("born_at"),
+            "died": date("died_at"),
+        }
 
     async def get_author_works_page(
         self, kca: str, author_id: int, token: Optional[str]

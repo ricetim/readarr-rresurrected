@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 
 namespace NzbDrone.Core.MetadataSource.BookInfo
@@ -15,6 +16,10 @@ namespace NzbDrone.Core.MetadataSource.BookInfo
         public List<SeriesResource> Series { get; set; }
         public string Kca { get; set; }
         public bool Partial { get; set; }
+
+        // From the author's profile when Goodreads has them; a death date means no new books
+        public DateTime? Born { get; set; }
+        public DateTime? Died { get; set; }
         public int TotalBookCount { get; set; }
     }
 }

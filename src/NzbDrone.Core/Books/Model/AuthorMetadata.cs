@@ -85,6 +85,15 @@ namespace NzbDrone.Core.Books
             Images = Images != null && Images.Any() ? Images : stored.Images;
             Ratings = Ratings != null && Ratings.Votes > 0 ? Ratings : stored.Ratings;
             Kca = Kca.IsNullOrWhiteSpace() ? stored.Kca : Kca;
+
+            // Dates come from the author's profile, which a refresh can fail to read
+            Born ??= stored.Born;
+
+            if (!Died.HasValue && stored.Died.HasValue)
+            {
+                Died = stored.Died;
+                Status = AuthorStatusType.Ended;
+            }
         }
     }
 }

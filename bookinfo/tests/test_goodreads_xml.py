@@ -231,3 +231,22 @@ class TestAuthorWhenOnlyBookQueriesAreBlocked:
         assert next_token == "xml:2"
         assert not book_show.called
         await client.close()
+
+
+AUTHOR_SHOW = (FIXTURES / "xml_author_show_1654.xml").read_text()
+
+
+class TestAuthorProfile:
+    @respx.mock
+    async def test_reads_the_dates_of_birth_and_death(self):
+        """An author known to be dead won't publish again; Readarr refreshes them less often."""
+        respx.get(f"{XML_BASE}/author/show/1654.xml").mock(return_value=_xml(AUTHOR_SHOW))
+        client = GoodreadsClient(rate=1000)
+
+        profile = await client.author_profile(1654)
+
+        assert profile["name"] == "Terry Pratchett"
+        assert profile["born"] == "1948-04-28T07:00:00Z"
+        assert profile["died"] == "2015-03-12T07:00:00Z"
+        assert profile["kca"].startswith("kca://author/")
+        await client.close()

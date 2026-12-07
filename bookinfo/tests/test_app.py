@@ -23,8 +23,15 @@ from goodreads import GRAPHQL_URL, XML_BASE, GoodreadsClient
 @pytest_asyncio.fixture
 async def app_and_client():
     mock_gr = MagicMock()
-    mock_gr.resolve_author_xml = AsyncMock(
-        return_value=("kca://author/amzn1.gr.author.v1.Test", "C.S. Lewis", "", "")
+    mock_gr.author_profile = AsyncMock(
+        return_value={
+            "kca": "kca://author/amzn1.gr.author.v1.Test",
+            "name": "C.S. Lewis",
+            "image_url": "",
+            "about": "",
+            "born": "1898-11-29T07:00:00Z",
+            "died": "1963-11-22T07:00:00Z",
+        }
     )
     mock_gr.fetch_author_fast_path = AsyncMock(
         return_value=(
@@ -94,11 +101,15 @@ async def test_get_author_passes_kca_query_param(app_and_client):
 
 
 @pytest.mark.asyncio
-async def test_get_author_skips_xml_when_kca_provided(app_and_client):
+async def test_get_author_reads_the_profile_on_a_refresh_too(app_and_client):
+    """A refresh sends the stored kca; the profile still gives the death date and overview."""
     client, mock_gr = app_and_client
-    response = await client.get("/author/3389?kca=kca://author/amzn1.gr.author.v1.Test")
+    response = await client.get("/author/3389?kca=kca://author/amzn1.gr.author.v1.Stored")
     assert response.status_code == 200
-    mock_gr.resolve_author_xml.assert_not_called()
+    mock_gr.author_profile.assert_called_once_with(3389)
+    assert response.json()["Died"] == "1963-11-22T07:00:00Z"
+    assert response.json()["Born"] == "1898-11-29T07:00:00Z"
+    assert mock_gr.fetch_author_fast_path.call_args.kwargs["author_kca"] == "kca://author/amzn1.gr.author.v1.Stored"
 
 
 @pytest.mark.asyncio
@@ -106,7 +117,16 @@ async def test_get_author_calls_xml_when_no_kca(app_and_client):
     client, mock_gr = app_and_client
     response = await client.get("/author/3389")
     assert response.status_code == 200
-    mock_gr.resolve_author_xml.assert_called_once_with(3389)
+    mock_gr.author_profile.assert_called_once_with(3389)
+
+
+@pytest.mark.asyncio
+async def test_a_failed_profile_does_not_fail_a_refresh(app_and_client):
+    client, mock_gr = app_and_client
+    mock_gr.author_profile = AsyncMock(side_effect=RuntimeError("503"))
+    response = await client.get("/author/3389?kca=kca://author/amzn1.gr.author.v1.Stored")
+    assert response.status_code == 200
+    assert response.json().get("Died") is None
 
 
 @pytest.mark.asyncio

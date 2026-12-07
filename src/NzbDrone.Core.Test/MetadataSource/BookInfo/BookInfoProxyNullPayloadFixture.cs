@@ -177,5 +177,26 @@ namespace NzbDrone.Core.Test.MetadataSource.BookInfo
 
             books.Should().HaveCount(2);
         }
+
+        [Test]
+        public void author_with_a_death_date_should_be_ended()
+        {
+            // An author who has died won't publish again, so Readarr refreshes them only monthly
+            GivenGet(@"{""ForeignId"": 100, ""Name"": ""Terry Pratchett"", ""Born"": ""1948-04-28T07:00:00Z"", ""Died"": ""2015-03-12T07:00:00Z"", ""Works"": [], ""Series"": []}");
+
+            var metadata = Subject.GetAuthorInfo("100").Metadata.Value;
+
+            metadata.Status.Should().Be(AuthorStatusType.Ended);
+            metadata.Died.Should().HaveValue();
+            metadata.Born.Should().HaveValue();
+        }
+
+        [Test]
+        public void author_without_a_death_date_should_be_continuing()
+        {
+            GivenGet(@"{""ForeignId"": 100, ""Name"": ""Andy Weir"", ""Works"": [], ""Series"": []}");
+
+            Subject.GetAuthorInfo("100").Metadata.Value.Status.Should().Be(AuthorStatusType.Continuing);
+        }
     }
 }

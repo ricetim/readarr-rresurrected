@@ -808,7 +808,11 @@ namespace NzbDrone.Core.MetadataSource.BookInfo
                 Name = resource.Name.CleanSpaces(),
                 Overview = resource.Description,
                 Ratings = new Ratings { Votes = resource.RatingCount, Value = (decimal)resource.AverageRating },
-                Status = AuthorStatusType.Continuing,
+                Born = resource.Born,
+                Died = resource.Died,
+
+                // Goodreads doesn't say whether a living author has stopped writing
+                Status = resource.Died.HasValue ? AuthorStatusType.Ended : AuthorStatusType.Continuing,
                 Kca = resource.Kca ?? string.Empty
             };
 

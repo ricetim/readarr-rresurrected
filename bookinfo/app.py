@@ -151,23 +151,26 @@ async def get_author(author_id: int, background_tasks: BackgroundTasks, kca: str
                 _pending_complete.pop(author_id)
             return data
 
-    author_name = ""
-    author_image_url = ""
-    author_description = ""
-
     try:
-        if not kca:
-            kca, author_name, author_image_url, author_description = (
-                await goodreads_client.resolve_author_xml(author_id)
-            )
+        # The profile gives the name, overview and death date, which tells Readarr the
+        # author won't publish again. A refresh already has the kca, so it can do without.
+        try:
+            profile = await goodreads_client.author_profile(author_id)
+        except Exception as exc:
+            if not kca:
+                raise
+            logger.warning("Couldn't read author %d's profile: %s", author_id, exc)
+            profile = {}
 
         partial, first_page_next_token = await goodreads_client.fetch_author_fast_path(
             author_id=author_id,
-            author_name=author_name,
-            author_kca=kca,
-            author_image_url=author_image_url,
-            author_description=author_description,
+            author_name=profile.get("name") or "",
+            author_kca=kca or profile.get("kca") or "",
+            author_image_url=profile.get("image_url") or "",
+            author_description=profile.get("about") or "",
         )
+        partial["Born"] = profile.get("born")
+        partial["Died"] = profile.get("died")
     except LookupError:
         raise HTTPException(status_code=404, detail=f"Author {author_id} not found in Goodreads")
     except Exception as exc:
