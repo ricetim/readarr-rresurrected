@@ -198,5 +198,27 @@ namespace NzbDrone.Core.Test.MetadataSource.BookInfo
 
             Subject.GetAuthorInfo("100").Metadata.Value.Status.Should().Be(AuthorStatusType.Continuing);
         }
+
+        [TestCase(@"""""")]
+        [TestCase(@"""0001-01-01T00:00:00Z""")]
+        [TestCase(@"""1950-00-00T07:00:00Z""")]
+        public void author_with_an_unusable_death_date_should_be_continuing(string died)
+        {
+            // An empty or unparseable date reads as year 1; a Go metadata server sends a zero time
+            GivenGet($@"{{""ForeignId"": 100, ""Name"": ""Andy Weir"", ""Died"": {died}, ""Works"": [], ""Series"": []}}");
+
+            var metadata = Subject.GetAuthorInfo("100").Metadata.Value;
+
+            metadata.Status.Should().Be(AuthorStatusType.Continuing);
+            metadata.Died.Should().NotHaveValue();
+        }
+
+        [Test]
+        public void author_whose_series_may_be_incomplete_should_say_so()
+        {
+            GivenGet(@"{""ForeignId"": 100, ""Name"": ""Terry Pratchett"", ""SeriesIncomplete"": true, ""Works"": [], ""Series"": []}");
+
+            Subject.GetAuthorInfo("100").SeriesIncomplete.Should().BeTrue();
+        }
     }
 }

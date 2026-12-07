@@ -57,5 +57,18 @@ namespace NzbDrone.Core.Test.MetadataSource.BookInfo
             ex.Message.Should().Contain("HTTP 500");
             ExceptionVerification.IgnoreWarns();
         }
+
+        [Test]
+        public void failed_search_with_an_empty_explanation_should_give_the_status()
+        {
+            Mocker.GetMock<IHttpClient>()
+                  .Setup(x => x.Post<BulkBookResource>(It.IsAny<HttpRequest>()))
+                  .Returns<HttpRequest>(r => throw new HttpException(new HttpResponse(r, new HttpHeader(), "{\"detail\": \"\"}", HttpStatusCode.BadGateway)));
+
+            var ex = Assert.Throws<BookInfoException>(() => Subject.SearchForNewBook("project hail mary", null, false));
+
+            ex.Message.Should().Contain("HTTP 502");
+            ExceptionVerification.IgnoreWarns();
+        }
     }
 }

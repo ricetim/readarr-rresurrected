@@ -149,6 +149,7 @@ namespace NzbDrone.Core.Books
             // Not persisted. The series refresh receives this local author, so it needs the flag
             // to know the series list it has been handed may be incomplete.
             local.IsPartial = remote.IsPartial;
+            local.SeriesIncomplete = remote.SeriesIncomplete;
             local.LastInfoSync = DateTime.UtcNow;
 
             try

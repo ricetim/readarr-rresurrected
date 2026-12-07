@@ -90,9 +90,10 @@ namespace NzbDrone.Core.Test.Books
             ExceptionVerification.IgnoreErrors();
         }
 
-        private void Refresh(bool partial)
+        private void Refresh(bool partial, bool seriesIncomplete = false)
         {
             _remoteData.IsPartial = partial;
+            _remoteData.SeriesIncomplete = seriesIncomplete;
             Subject.RefreshSeriesInfo(AuthorMetadataId, _remoteData.Series.Value, _remoteData, false, false, null);
         }
 
@@ -128,6 +129,17 @@ namespace NzbDrone.Core.Test.Books
         {
             Refresh(partial: true);
 
+            LinksDeletedFromSeriesA().Should().BeEmpty();
+        }
+
+        // Goodreads' XML series list stops at 300 entries; a series or link missing from a list
+        // that may have been cut short says nothing about whether it still exists
+        [Test]
+        public void should_not_delete_a_series_missing_from_a_series_list_that_may_be_incomplete()
+        {
+            Refresh(partial: false, seriesIncomplete: true);
+
+            Mocker.GetMock<ISeriesService>().Verify(s => s.Delete(It.IsAny<int>()), Times.Never());
             LinksDeletedFromSeriesA().Should().BeEmpty();
         }
 

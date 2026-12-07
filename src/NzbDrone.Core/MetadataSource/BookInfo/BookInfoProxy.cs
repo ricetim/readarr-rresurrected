@@ -808,11 +808,11 @@ namespace NzbDrone.Core.MetadataSource.BookInfo
                 Name = resource.Name.CleanSpaces(),
                 Overview = resource.Description,
                 Ratings = new Ratings { Votes = resource.RatingCount, Value = (decimal)resource.AverageRating },
-                Born = resource.Born,
-                Died = resource.Died,
+                Born = PlausibleDate(resource.Born),
+                Died = PlausibleDate(resource.Died),
 
                 // Goodreads doesn't say whether a living author has stopped writing
-                Status = resource.Died.HasValue ? AuthorStatusType.Ended : AuthorStatusType.Continuing,
+                Status = PlausibleDate(resource.Died).HasValue ? AuthorStatusType.Ended : AuthorStatusType.Continuing,
                 Kca = resource.Kca ?? string.Empty
             };
 
@@ -860,6 +860,7 @@ namespace NzbDrone.Core.MetadataSource.BookInfo
                 Books = books,
                 Series = series,
                 IsPartial = resource.Partial,
+                SeriesIncomplete = resource.SeriesIncomplete,
                 TotalBookCount = resource.TotalBookCount
             };
 
@@ -1059,6 +1060,13 @@ namespace NzbDrone.Core.MetadataSource.BookInfo
             }
         }
 
+        // An empty or unparseable date reads as year 1, and Go metadata servers send a zero time for
+        // an unknown one; neither is a date, and as a death date either would end a living author
+        private static DateTime? PlausibleDate(DateTime? date)
+        {
+            return date.HasValue && date.Value.Year >= 1000 && date.Value <= DateTime.UtcNow.AddYears(1) ? date : null;
+        }
+
         // bookinfo explains an upstream failure, such as Goodreads blocking it, in {"detail": ...}
         private static string UpstreamProblem(HttpResponse response)
         {
@@ -1067,7 +1075,8 @@ namespace NzbDrone.Core.MetadataSource.BookInfo
                 using var json = JsonDocument.Parse(response.Content);
                 if (json.RootElement.ValueKind == JsonValueKind.Object &&
                     json.RootElement.TryGetProperty("detail", out var detail) &&
-                    detail.ValueKind == JsonValueKind.String)
+                    detail.ValueKind == JsonValueKind.String &&
+                    detail.GetString().IsNotNullOrWhiteSpace())
                 {
                     return detail.GetString();
                 }

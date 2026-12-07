@@ -179,8 +179,8 @@ namespace NzbDrone.Core.MediaFiles.BookImport.Identification
 
             if (!candidateReleases.Any() && searchedRecently)
             {
-                _logger.Debug("No local candidates found, and the metadata service found no match for these files on {0}; not searching again",
-                    localBookRelease.LocalBooks.Max(x => x.LastRemoteSearchTime));
+                _logger.Debug("No local candidates found, and the metadata service was asked about these files recently; not searching again until {0}",
+                    localBookRelease.LocalBooks.Max(x => x.LastRemoteSearchTime) + ImportDecisionMaker.RemoteSearchRetryAfter);
             }
             else if (!candidateReleases.Any())
             {

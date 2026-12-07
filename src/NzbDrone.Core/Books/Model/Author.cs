@@ -47,6 +47,10 @@ namespace NzbDrone.Core.Books
         [MemberwiseEqualityIgnore]
         public bool IsPartial { get; set; }
 
+        // Set when the author's series list may be cut short; the series refresh then deletes nothing
+        [MemberwiseEqualityIgnore]
+        public bool SeriesIncomplete { get; set; }
+
         [MemberwiseEqualityIgnore]
         public int TotalBookCount { get; set; }
 

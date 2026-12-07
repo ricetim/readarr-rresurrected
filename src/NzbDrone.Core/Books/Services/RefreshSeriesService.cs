@@ -47,7 +47,7 @@ namespace NzbDrone.Core.Books
             return new RemoteData
             {
                 Entity = entity,
-                SkipSilently = entity == null && data.IsPartial
+                SkipSilently = entity == null && (data.IsPartial || data.SeriesIncomplete)
             };
         }
 
@@ -134,7 +134,7 @@ namespace NzbDrone.Core.Books
         protected override bool RefreshChildren(SortedChildren localChildren, List<SeriesBookLink> remoteChildren, Author remoteData, bool forceChildRefresh, bool forceUpdateFileTags, DateTime? lastUpdate)
         {
             // See GetRemoteData: a link missing from partial data may not have arrived yet.
-            var deleted = remoteData.IsPartial ? new List<SeriesBookLink>() : localChildren.Deleted;
+            var deleted = remoteData.IsPartial || remoteData.SeriesIncomplete ? new List<SeriesBookLink>() : localChildren.Deleted;
 
             return _refreshLinkService.RefreshSeriesBookLinkInfo(localChildren.Added, localChildren.Updated, localChildren.Merged, deleted, localChildren.UpToDate, remoteChildren, forceUpdateFileTags);
         }
