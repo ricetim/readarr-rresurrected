@@ -1,0 +1,281 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<GoodreadsResponse>
+  <Request>
+    <authentication>true</authentication>
+      <key>T7rSxXydAsZg0dU3PJzFhw</key>
+    <method>series_list</method>
+  </Request>
+  <series_works>
+<series_work>
+<id>968298</id>
+<user_position>1</user_position>
+<series>
+<id>189767</id>
+<title>
+
+    Children's Circle Stories
+
+</title>
+<series_works_count>4</series_works_count>
+<primary_work_count>4</primary_work_count>
+<numbered>true</numbered>
+</series>
+
+<work>
+<id>41178436</id>
+<uri>kca://work/amzn1.gr.work.v1.moxuG_4v12-PTebaoIPGNA</uri>
+<best_book>
+<id>23346526</id>
+<title>Dragons at Crumbling Castle: And Other Stories</title>
+<author>
+<id>1654</id>
+<name>Terry Pratchett</name>
+</author>
+<image_url>https://i.gr-assets.com/images/S/compressed.photo.goodreads.com/books/1433243661l/23346526._SX98_.jpg</image_url>
+</best_book>
+<books_count>46</books_count>
+<original_publication_day />
+<original_publication_month />
+<original_publication_year>2014</original_publication_year>
+<original_title>Dragons at Crumbling Castle</original_title>
+<ratings_count>6128</ratings_count>
+<ratings_sum>23180.5</ratings_sum>
+<reviews_count>16874</reviews_count>
+<text_reviews_count>864</text_reviews_count>
+<average_rating />
+    <policy_tags>
+    </policy_tags>
+    <feature_flags>
+    </feature_flags>
+  
+</work>
+
+</series_work>
+<series_work>
+<id>894921</id>
+<user_position>1</user_position>
+<series>
+<id>176151</id>
+<title>
+
+    Comic Tales of Fantasy
+
+</title>
+<series_works_count>3</series_works_count>
+<primary_work_count>3</primary_work_count>
+<numbered>true</numbered>
+</series>
+
+<work>
+<id>2817985</id>
+<uri>kca://work/amzn1.gr.work.v1.K8FWsAp0N11Mr1sfrWeM1Q</uri>
+<best_book>
+<id>116351</id>
+<title>The Wizards of Odd</title>
+<author>
+<id>25922</id>
+<name>Peter Haining</name>
+</author>
+<image_url>https://i.gr-assets.com/images/S/compressed.photo.goodreads.com/books/1328042041l/116351._SX98_.jpg</image_url>
+</best_book>
+<books_count>10</books_count>
+<original_publication_day>1</original_publication_day>
+<original_publication_month>1</original_publication_month>
+<original_publication_year>1997</original_publication_year>
+<original_title>The Wizards of Odd: Comic Tales of Fantasy</original_title>
+<ratings_count>1843</ratings_count>
+<ratings_sum>6868.5</ratings_sum>
+<reviews_count>8203</reviews_count>
+<text_reviews_count>72</text_reviews_count>
+<average_rating />
+    <policy_tags>
+    </policy_tags>
+    <feature_flags>
+    </feature_flags>
+  
+</work>
+
+</series_work>
+<series_work>
+<id>599716</id>
+<user_position>1</user_position>
+<series>
+<id>123285</id>
+<title>
+
+    Dodger
+
+</title>
+<series_works_count>2</series_works_count>
+<primary_work_count>1</primary_work_count>
+<numbered>true</numbered>
+</series>
+
+<work>
+<id>19074404</id>
+<uri>kca://work/amzn1.gr.work.v1.kAW9oewmnj6YP6XIPD2K3w</uri>
+<best_book>
+<id>13516846</id>
+<title>Dodger</title>
+<author>
+<id>1654</id>
+<name>Terry Pratchett</name>
+</author>
+<image_url>https://i.gr-assets.com/images/S/compressed.photo.goodreads.com/books/1343828971l/13516846._SX98_.jpg</image_url>
+</best_book>
+<books_count>66</books_count>
+<original_publication_day>13</original_publication_day>
+<original_publication_month>9</original_publication_month>
+<original_publication_year>2012</original_publication_year>
+<original_title>Dodger</original_title>
+<ratings_count>28770</ratings_count>
+<ratings_sum>113613.75</ratings_sum>
+<reviews_count>54016</reviews_count>
+<text_reviews_count>3331</text_reviews_count>
+<average_rating />
+    <policy_tags>
+    </policy_tags>
+    <feature_flags>
+    </feature_flags>
+  
+</work>
+
+</series_work>
+<series_work>
+<id>479897</id>
+<user_position />
+<series>
+<id>99309</id>
+<title>
+
+    Terry Pratchett's Discworld: The Illustrated Screenplays
+
+</title>
+<series_works_count>4</series_works_count>
+<primary_work_count>4</primary_work_count>
+<numbered>false</numbered>
+</series>
+
+<work>
+<id>17589683</id>
+<uri>kca://work/amzn1.gr.work.v1.uvK87Tw0G3Enn3G3clmXWQ</uri>
+<best_book>
+<id>233664</id>
+<title>Wyrd Sisters: The Play</title>
+<author>
+<id>19439</id>
+<name>Stephen Briggs</name>
+</author>
+<image_url>https://i.gr-assets.com/images/S/compressed.photo.goodreads.com/books/1388363090l/233664._SX98_.jpg</image_url>
+</best_book>
+<books_count>10</books_count>
+<original_publication_day>1</original_publication_day>
+<original_publication_month>5</original_publication_month>
+<original_publication_year>1996</original_publication_year>
+<original_title />
+<ratings_count>12802</ratings_count>
+<ratings_sum>56548.75</ratings_sum>
+<reviews_count>18651</reviews_count>
+<text_reviews_count>68</text_reviews_count>
+<average_rating />
+    <policy_tags>
+    </policy_tags>
+    <feature_flags>
+    </feature_flags>
+  
+</work>
+
+</series_work>
+<series_work>
+<id>446443</id>
+<user_position>1</user_position>
+<series>
+<id>92457</id>
+<title>
+
+    The Long Earth
+
+</title>
+<series_works_count>5</series_works_count>
+<primary_work_count>5</primary_work_count>
+<numbered>true</numbered>
+</series>
+
+<work>
+<id>18164154</id>
+<uri>kca://work/amzn1.gr.work.v1.Exr6NaUVdwypXlm_qTIh5g</uri>
+<best_book>
+<id>13147230</id>
+<title>The Long Earth (The Long Earth, #1)</title>
+<author>
+<id>1654</id>
+<name>Terry Pratchett</name>
+</author>
+<image_url>https://i.gr-assets.com/images/S/compressed.photo.goodreads.com/books/1335532694l/13147230._SX98_.jpg</image_url>
+</best_book>
+<books_count>71</books_count>
+<original_publication_day>21</original_publication_day>
+<original_publication_month>6</original_publication_month>
+<original_publication_year>2012</original_publication_year>
+<original_title>The Long Earth</original_title>
+<ratings_count>63599</ratings_count>
+<ratings_sum>240769.75</ratings_sum>
+<reviews_count>137931</reviews_count>
+<text_reviews_count>5763</text_reviews_count>
+<average_rating />
+    <policy_tags>
+    </policy_tags>
+    <feature_flags>
+    </feature_flags>
+  
+</work>
+
+</series_work>
+<series_work>
+<id>2037637</id>
+<user_position>2</user_position>
+<series>
+<id>355336</id>
+<title>
+
+    Бромелиада
+
+</title>
+<series_works_count>1</series_works_count>
+<primary_work_count>1</primary_work_count>
+<numbered>true</numbered>
+</series>
+
+<work>
+<id>62480</id>
+<uri>kca://work/amzn1.gr.work.v1.LY8Ugc_t7Stim22NTUh19Q</uri>
+<best_book>
+<id>989030</id>
+<title>Diggers (Bromeliad Trilogy, #2)</title>
+<author>
+<id>1654</id>
+<name>Terry Pratchett</name>
+</author>
+<image_url>https://i.gr-assets.com/images/S/compressed.photo.goodreads.com/books/1461277395l/989030._SY160_.jpg</image_url>
+</best_book>
+<books_count>75</books_count>
+<original_publication_day />
+<original_publication_month />
+<original_publication_year>1990</original_publication_year>
+<original_title>Diggers</original_title>
+<ratings_count>14124</ratings_count>
+<ratings_sum>55346.5</ratings_sum>
+<reviews_count>23812</reviews_count>
+<text_reviews_count>374</text_reviews_count>
+<average_rating />
+    <policy_tags>
+    </policy_tags>
+    <feature_flags>
+    </feature_flags>
+  
+</work>
+
+</series_work>
+</series_works>
+
+</GoodreadsResponse>

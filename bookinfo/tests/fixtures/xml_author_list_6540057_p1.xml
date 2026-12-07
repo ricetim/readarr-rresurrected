@@ -1,0 +1,160 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<GoodreadsResponse>
+  <Request>
+    <authentication>true</authentication>
+      <key>T7rSxXydAsZg0dU3PJzFhw</key>
+    <method>author_list</method>
+  </Request>
+  <author>
+  <id>6540057</id>
+  <name>Andy Weir</name>
+  <link>https://www.goodreads.com/author/show/6540057.Andy_Weir</link>
+  <books start="1" end="30" total="93">
+      <book>
+  <id type="integer">54493401</id>
+  <isbn>0593135202</isbn>
+  <isbn13>9780593135204</isbn13>
+  <text_reviews_count type="integer">221386</text_reviews_count>
+  <uri>kca://book/amzn1.gr.book.v3.7WmufEffpivF1XTp</uri>
+  <title>Project Hail Mary</title>
+  <title_without_series>Project Hail Mary</title_without_series>
+  <kindle_asin>B08FHBV4ZX</kindle_asin>
+  <country_code>US</country_code>
+  <image_url>https://i.gr-assets.com/images/S/compressed.photo.goodreads.com/books/1764703833l/54493401._SX98_.jpg</image_url>
+  <small_image_url>https://i.gr-assets.com/images/S/compressed.photo.goodreads.com/books/1764703833l/54493401._SY75_.jpg</small_image_url>
+  <large_image_url>https://i.gr-assets.com/images/S/compressed.photo.goodreads.com/books/1764703833l/54493401._SY475_.jpg</large_image_url>
+  <link>https://www.goodreads.com/book/show/54493401-project-hail-mary</link>
+  <num_pages>476</num_pages>
+  <format>Hardcover</format>
+  <edition_information>First</edition_information>
+  <publisher>Ballantine Books</publisher>
+  <publication_day>4</publication_day>
+  <publication_year>2021</publication_year>
+  <publication_month>5</publication_month>
+  <average_rating>4.51</average_rating>
+  <ratings_count>1963718</ratings_count>
+  <description>Ryland Grace is the sole survivor on a desperate, last-chance mission—and if he fails, humanity and the earth itself will perish.&lt;br /&gt;&lt;br /&gt;Except that right now, he doesn’t know that. He can’t even </description>
+    <authors>
+<author>
+<id>6540057</id>
+<uri>kca://author/amzn1.gr.author.v1.0B0Zi_LT0OIMBtoV35Dveg</uri>
+<name>Andy Weir</name>
+<role />
+<image_url nophoto="false">
+https://images.gr-assets.com/authors/1382592903p5/6540057.jpg
+</image_url>
+<small_image_url nophoto="false">
+https://images.gr-assets.com/authors/1382592903p2/6540057.jpg
+</small_image_url>
+<link>https://www.goodreads.com/author/show/6540057.Andy_Weir</link>
+<average_rating>4.37</average_rating>
+<ratings_count>3867227</ratings_count>
+<text_reviews_count>427768</text_reviews_count>
+<about>ANDY WEIR built a career as a software engineer until the success of his first published novel, THE MARTIAN, allowed him to live out his dream of writing fulltime. He is a lifelong space nerd and a devoted hobbyist of subjects such as relativistic physics, orbital mechanics, and the history of manned spaceflight. He also mixes a mean cocktail. He lives in California. Andy’s next book, ARTEMIS, is available now.</about>
+</author>
+</authors>
+  <published>2021</published>
+<work>  <id>79106958</id>
+  <uri>kca://work/amzn1.gr.work.v3.hH023IoekBBaUTCm</uri>
+</work></book>
+
+      <book>
+  <id type="integer">18007564</id>
+  <isbn>0804139024</isbn>
+  <isbn13>9780804139021</isbn13>
+  <text_reviews_count type="integer">85296</text_reviews_count>
+  <uri>kca://book/amzn1.gr.book.v1.O5h1YAnBEe0cYP_KkaVAcA</uri>
+  <title>The Martian</title>
+  <title_without_series>The Martian</title_without_series>
+  <kindle_asin>B00EMXBDMA</kindle_asin>
+  <country_code>US</country_code>
+  <image_url>https://i.gr-assets.com/images/S/compressed.photo.goodreads.com/books/1413706054l/18007564._SX98_.jpg</image_url>
+  <small_image_url>https://i.gr-assets.com/images/S/compressed.photo.goodreads.com/books/1413706054l/18007564._SY75_.jpg</small_image_url>
+  <large_image_url>https://i.gr-assets.com/images/S/compressed.photo.goodreads.com/books/1413706054l/18007564.jpg</large_image_url>
+  <link>https://www.goodreads.com/book/show/18007564-the-martian</link>
+  <num_pages>369</num_pages>
+  <format>Hardcover</format>
+  <edition_information>First Edition</edition_information>
+  <publisher>Crown Publishers</publisher>
+  <publication_day>11</publication_day>
+  <publication_year>2014</publication_year>
+  <publication_month>2</publication_month>
+  <average_rating>4.42</average_rating>
+  <ratings_count>1402451</ratings_count>
+  <description>Six days ago, astronaut Mark Watney became one of the first people to walk on Mars. &lt;br /&gt;&lt;br /&gt;Now, he’s sure he’ll be the first person to die there.&lt;br /&gt;&lt;br /&gt;After a dust storm nearly kills him an</description>
+    <authors>
+<author>
+<id>6540057</id>
+<uri>kca://author/amzn1.gr.author.v1.0B0Zi_LT0OIMBtoV35Dveg</uri>
+<name>Andy Weir</name>
+<role />
+<image_url nophoto="false">
+https://images.gr-assets.com/authors/1382592903p5/6540057.jpg
+</image_url>
+<small_image_url nophoto="false">
+https://images.gr-assets.com/authors/1382592903p2/6540057.jpg
+</small_image_url>
+<link>https://www.goodreads.com/author/show/6540057.Andy_Weir</link>
+<average_rating>4.37</average_rating>
+<ratings_count>3867227</ratings_count>
+<text_reviews_count>427768</text_reviews_count>
+<about>ANDY WEIR built a career as a software engineer until the success of his first published novel, THE MARTIAN, allowed him to live out his dream of writing fulltime. He is a lifelong space nerd and a devoted hobbyist of subjects such as relativistic physics, orbital mechanics, and the history of manned spaceflight. He also mixes a mean cocktail. He lives in California. Andy’s next book, ARTEMIS, is available now.</about>
+</author>
+</authors>
+  <published>2014</published>
+<work>  <id>21825181</id>
+  <uri>kca://work/amzn1.gr.work.v1.0JRIm1nF_5TP-vPc6Z2f0w</uri>
+</work></book>
+
+      <book>
+  <id type="integer">34928122</id>
+  <isbn>0553448129</isbn>
+  <isbn13>9780553448122</isbn13>
+  <text_reviews_count type="integer">28943</text_reviews_count>
+  <uri>kca://book/amzn1.gr.book.v1.CW50TeMLphfW2paYhQ594A</uri>
+  <title>Artemis</title>
+  <title_without_series>Artemis</title_without_series>
+  <kindle_asin>B06Y55SB48</kindle_asin>
+  <country_code>US</country_code>
+  <image_url>https://i.gr-assets.com/images/S/compressed.photo.goodreads.com/books/1776234222l/34928122._SX98_.jpg</image_url>
+  <small_image_url>https://i.gr-assets.com/images/S/compressed.photo.goodreads.com/books/1776234222l/34928122._SY75_.jpg</small_image_url>
+  <large_image_url>https://i.gr-assets.com/images/S/compressed.photo.goodreads.com/books/1776234222l/34928122._SY475_.jpg</large_image_url>
+  <link>https://www.goodreads.com/book/show/34928122-artemis</link>
+  <num_pages>305</num_pages>
+  <format>Hardcover</format>
+  <edition_information>First Edition</edition_information>
+  <publisher>Crown</publisher>
+  <publication_day>14</publication_day>
+  <publication_year>2017</publication_year>
+  <publication_month>11</publication_month>
+  <average_rating>3.67</average_rating>
+  <ratings_count>374909</ratings_count>
+  <description>Jazz Bashara is a criminal.&lt;br /&gt; &lt;br /&gt;Well, sort of. Life on Artemis, the first and only city on the moon, is tough if you're not a rich tourist or an eccentric billionaire. So smuggling in the occa</description>
+    <authors>
+<author>
+<id>6540057</id>
+<uri>kca://author/amzn1.gr.author.v1.0B0Zi_LT0OIMBtoV35Dveg</uri>
+<name>Andy Weir</name>
+<role />
+<image_url nophoto="false">
+https://images.gr-assets.com/authors/1382592903p5/6540057.jpg
+</image_url>
+<small_image_url nophoto="false">
+https://images.gr-assets.com/authors/1382592903p2/6540057.jpg
+</small_image_url>
+<link>https://www.goodreads.com/author/show/6540057.Andy_Weir</link>
+<average_rating>4.37</average_rating>
+<ratings_count>3867227</ratings_count>
+<text_reviews_count>427768</text_reviews_count>
+<about>ANDY WEIR built a career as a software engineer until the success of his first published novel, THE MARTIAN, allowed him to live out his dream of writing fulltime. He is a lifelong space nerd and a devoted hobbyist of subjects such as relativistic physics, orbital mechanics, and the history of manned spaceflight. He also mixes a mean cocktail. He lives in California. Andy’s next book, ARTEMIS, is available now.</about>
+</author>
+</authors>
+  <published>2017</published>
+<work>  <id>56402016</id>
+  <uri>kca://work/amzn1.gr.work.v1.rj3wKXO8p-EVVNqtdQ5ciQ</uri>
+</work></book>
+
+      </books>
+</author>
+
+</GoodreadsResponse>

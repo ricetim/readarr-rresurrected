@@ -1,0 +1,95 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<GoodreadsResponse>
+  <Request>
+    <authentication>true</authentication>
+      <key>T7rSxXydAsZg0dU3PJzFhw</key>
+    <method>book_show</method>
+  </Request>
+  <book>
+  <id>12067</id>
+  <title>Good Omens: The Nice and Accurate Prophecies of Agnes Nutter, Witch</title>
+  <isbn />
+  <isbn13 />
+  <asin>B007NBGZEE</asin>
+  <kindle_asin>B0054LJGWS</kindle_asin>
+  <marketplace_id>ATVPDKIKX0DER</marketplace_id>
+  <country_code>US</country_code>
+  <image_url>https://i.gr-assets.com/images/S/compressed.photo.goodreads.com/books/1615552073l/12067._SX98_.jpg</image_url>
+  <small_image_url>https://i.gr-assets.com/images/S/compressed.photo.goodreads.com/books/1615552073l/12067._SY75_.jpg</small_image_url>
+    <large_image_url>https://i.gr-assets.com/images/S/compressed.photo.goodreads.com/books/1615552073l/12067.jpg</large_image_url>
+  <publication_year>2006</publication_year>
+  <publication_month>11</publication_month>
+  <publication_day>28</publication_day>
+  <publisher>William Morrow Paperbacks</publisher>
+  <language_code>eng</language_code>
+  <is_ebook>false</is_ebook>
+  <work>
+  <id type="integer">4110990</id>
+  <books_count type="integer">278</books_count>
+  <best_book_id type="integer">12070</best_book_id>
+  <reviews_count type="integer">1758322</reviews_count>
+  <ratings_sum type="float">3620429.25</ratings_sum>
+  <ratings_count type="integer">852743</ratings_count>
+  <text_reviews_count type="integer">46457</text_reviews_count>
+  <original_publication_year type="integer">1990</original_publication_year>
+  <original_publication_month type="integer">5</original_publication_month>
+  <original_publication_day type="integer">10</original_publication_day>
+  <original_title>Good Omens: The Nice and Accurate Prophecies of Agnes Nutter, Witch</original_title>
+  <original_language_id type="integer" nil="true" />
+  <media_type>book</media_type>
+  <desc_user_id type="integer">34199764</desc_user_id>
+  <default_chaptering_book_id type="integer" nil="true" />
+  <default_description_language_code nil="true" />
+  <work_uri>kca://work/amzn1.gr.work.v1.tqQYtFsBAMT4gl8zB5Lulw</work_uri>
+</work>
+  <average_rating>4.25</average_rating>
+  <num_pages>491</num_pages>
+  <format>Paperback</format>
+  <edition_information />
+  <ratings_count>711760</ratings_count>
+  <text_reviews_count>32501</text_reviews_count>
+  <url>https://www.goodreads.com/book/show/12067.Good_Omens</url>
+  <link>https://www.goodreads.com/book/show/12067.Good_Omens</link>
+  <authors>
+<author>
+<id>1654</id>
+<uri>kca://author/amzn1.gr.author.v1.qTrNu9-PIaaBj5gYRDmN4Q</uri>
+<name>Terry Pratchett</name>
+<role />
+<image_url nophoto="false">
+https://images.gr-assets.com/authors/1235562205p5/1654.jpg
+</image_url>
+<small_image_url nophoto="false">
+https://images.gr-assets.com/authors/1235562205p2/1654.jpg
+</small_image_url>
+<link>https://www.goodreads.com/author/show/1654.Terry_Pratchett</link>
+<average_rating>4.18</average_rating>
+<ratings_count>6046449</ratings_count>
+<text_reviews_count>267313</text_reviews_count>
+<about>Sir Terence David John Pratchett was an English author, humorist, and satirist, best known for the Discworld series of 41 comic fantasy novels published between 1983–2015, and for the apocalyptic comedy novel Good Omens (1990), which he co-wrote with &lt;a href="https://www.goodreads.com/author/show/1221698._Neil_Gaiman" title=" Neil Gaiman" rel="nofollow noopener"&gt; Neil Gaiman&lt;/a&gt;.&lt;br /&gt;Pratchett's first novel, The Carpet People, was published in 1971. The first Discworld novel, The Colour of M...</about>
+</author>
+<author>
+<id>1221698</id>
+<uri>kca://author/amzn1.gr.author.v1.iIp8a6bW7Gb7WHT3mZlNEw</uri>
+<name>Neil Gaiman</name>
+<role />
+<image_url nophoto="false">
+https://images.gr-assets.com/authors/1234150163p5/1221698.jpg
+</image_url>
+<small_image_url nophoto="false">
+https://images.gr-assets.com/authors/1234150163p2/1221698.jpg
+</small_image_url>
+<link>https://www.goodreads.com/author/show/1221698.Neil_Gaiman</link>
+<average_rating>4.14</average_rating>
+<ratings_count>8519688</ratings_count>
+<text_reviews_count>550164</text_reviews_count>
+<about />
+</author>
+</authors>
+
+    <series_works>
+    
+  </series_works>
+  <description>&lt;b&gt;Armageddon only happens once, you know.&lt;/b&gt; They don't let you go around again until you get it right.</description></book>
+
+</GoodreadsResponse>

@@ -1163,7 +1163,7 @@ class TestBlockedByGoodreads:
         respx.post(GRAPHQL_URL).mock(return_value=httpx.Response(200, json=_WAF_BODY))
         client = GoodreadsClient()
         with pytest.raises(GoodreadsBlockedError):
-            await client.batch_graphql([54493401])
+            await client._batch_graphql([54493401])
         await client.close()
 
     @respx.mock
@@ -1171,7 +1171,7 @@ class TestBlockedByGoodreads:
         respx.post(GRAPHQL_URL).mock(return_value=httpx.Response(403, json=_WAF_BODY))
         client = GoodreadsClient()
         with pytest.raises(GoodreadsBlockedError):
-            await client.batch_graphql([54493401])
+            await client._batch_graphql([54493401])
         await client.close()
 
     @respx.mock
@@ -1181,7 +1181,7 @@ class TestBlockedByGoodreads:
         client = GoodreadsClient()
         for _ in range(3):
             with pytest.raises(GoodreadsBlockedError):
-                await client.batch_graphql([54493401])
+                await client._batch_graphql([54493401])
         assert route.call_count == 1
         await client.close()
 
@@ -1195,7 +1195,7 @@ class TestBlockedByGoodreads:
         respx.post(GRAPHQL_URL).mock(side_effect=respond)
         client = GoodreadsClient()
         with pytest.raises(GoodreadsBlockedError):
-            await client.batch_graphql([54493401])
+            await client._batch_graphql([54493401])
         await client.graphql_query("query Search($query: String!) { getSearchSuggestions(query: $query) { edges { node { __typename } } } }", {"query": "x"})
         await client.close()
 
@@ -1206,6 +1206,6 @@ class TestBlockedByGoodreads:
         client.block_cooldown = 0
         for _ in range(2):
             with pytest.raises(GoodreadsBlockedError):
-                await client.batch_graphql([54493401])
+                await client._batch_graphql([54493401])
         assert route.call_count == 2
         await client.close()
