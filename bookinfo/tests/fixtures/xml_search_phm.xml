@@ -1,0 +1,85 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<GoodreadsResponse>
+  <Request>
+    <authentication>true</authentication>
+      <key>T7rSxXydAsZg0dU3PJzFhw</key>
+    <method>search_index</method>
+  </Request>
+  <search>
+  <query>project hail mary</query>
+    <results-start>1</results-start>
+    <results-end>17</results-end>
+    <total-results>109</total-results>
+    <source>Goodreads</source>
+    <query-time-seconds>0.09</query-time-seconds>
+    <results>
+        <work>
+  <id type="integer">79106958</id>
+  <books_count type="integer">197</books_count>
+  <ratings_count type="integer">1963718</ratings_count>
+  <text_reviews_count type="integer">268146</text_reviews_count>
+  <original_publication_year type="integer">2021</original_publication_year>
+  <original_publication_month type="integer">5</original_publication_month>
+  <original_publication_day type="integer">4</original_publication_day>
+  <average_rating>4.51</average_rating>
+  <best_book type="Book">
+    <id type="integer">54493401</id>
+    <title>Project Hail Mary</title>
+    <author>
+      <id type="integer">6540057</id>
+      <name>Andy Weir</name>
+    </author>
+    <image_url>https://i.gr-assets.com/images/S/compressed.photo.goodreads.com/books/1764703833l/54493401._SX98_.jpg</image_url>
+    <small_image_url>https://i.gr-assets.com/images/S/compressed.photo.goodreads.com/books/1764703833l/54493401._SY75_.jpg</small_image_url>
+    <large_image_url>https://i.gr-assets.com/images/S/compressed.photo.goodreads.com/books/1764703833l/54493401._SY475_.jpg</large_image_url>
+  </best_book>
+</work>
+
+        <work>
+  <id type="integer">91054370</id>
+  <books_count type="integer">10</books_count>
+  <ratings_count type="integer">885</ratings_count>
+  <text_reviews_count type="integer">106</text_reviews_count>
+  <original_publication_year type="integer" nil="true" />
+  <original_publication_month type="integer" nil="true" />
+  <original_publication_day type="integer" nil="true" />
+  <average_rating>4.46</average_rating>
+  <best_book type="Book">
+    <id type="integer">119255205</id>
+    <title>Project Hail Mary / Artemis/ The Martian</title>
+    <author>
+      <id type="integer">6540057</id>
+      <name>Andy Weir</name>
+    </author>
+    <image_url>https://i.gr-assets.com/images/S/compressed.photo.goodreads.com/books/1676421869l/119255205._SX98_.jpg</image_url>
+    <small_image_url>https://i.gr-assets.com/images/S/compressed.photo.goodreads.com/books/1676421869l/119255205._SX50_.jpg</small_image_url>
+    <large_image_url>https://i.gr-assets.com/images/S/compressed.photo.goodreads.com/books/1676421869l/119255205._SX318_.jpg</large_image_url>
+  </best_book>
+</work>
+
+        <work>
+  <id type="integer">90898733</id>
+  <books_count type="integer">1</books_count>
+  <ratings_count type="integer">25</ratings_count>
+  <text_reviews_count type="integer">4</text_reviews_count>
+  <original_publication_year type="integer" nil="true" />
+  <original_publication_month type="integer" nil="true" />
+  <original_publication_day type="integer" nil="true" />
+  <average_rating>4.04</average_rating>
+  <best_book type="Book">
+    <id type="integer">58007522</id>
+    <title>SUMMARY AND ANALYSIS OF PROJECT HAIL MARY BY ANDY WEIR</title>
+    <author>
+      <id type="integer">21121760</id>
+      <name>Good Reads Publishing</name>
+    </author>
+    <image_url>https://i.gr-assets.com/images/S/compressed.photo.goodreads.com/books/1620667041l/58007522._SX98_.jpg</image_url>
+    <small_image_url>https://i.gr-assets.com/images/S/compressed.photo.goodreads.com/books/1620667041l/58007522._SY75_.jpg</small_image_url>
+    <large_image_url>https://i.gr-assets.com/images/S/compressed.photo.goodreads.com/books/1620667041l/58007522._SY475_.jpg</large_image_url>
+  </best_book>
+</work>
+
+        </results>
+</search>
+
+</GoodreadsResponse>

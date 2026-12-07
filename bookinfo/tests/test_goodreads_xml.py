@@ -250,3 +250,23 @@ class TestAuthorProfile:
         assert profile["died"] == "2015-03-12T07:00:00Z"
         assert profile["kca"].startswith("kca://author/")
         await client.close()
+
+
+SEARCH = (FIXTURES / "xml_search_phm.xml").read_text()
+
+
+class TestSearchWhenGraphqlIsBlocked:
+    @respx.mock
+    async def test_search_comes_from_the_xml_api(self):
+        respx.post(GRAPHQL_URL).mock(return_value=httpx.Response(200, json=WAF))
+        respx.get(f"{XML_BASE}/search/index.xml").mock(return_value=_xml(SEARCH))
+        client = GoodreadsClient(rate=1000)
+
+        results = await client.search("project hail mary")
+
+        assert results == [
+            {"BookId": 54493401, "WorkId": 79106958, "Author": {"Id": 6540057}},
+            {"BookId": 119255205, "WorkId": 91054370, "Author": {"Id": 6540057}},
+            {"BookId": 58007522, "WorkId": 90898733, "Author": {"Id": 21121760}},
+        ]
+        await client.close()

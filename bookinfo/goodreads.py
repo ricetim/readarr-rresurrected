@@ -13,7 +13,8 @@ from typing import Any, Callable, Coroutine, Optional
 import httpx
 
 import google_books
-from goodreads_xml import node_from_book_show, parse_author_list, series_by_work
+from goodreads_xml import node_from_book_show, parse_author_list, parse_search, series_by_work
+from open_library import OpenLibraryClient
 
 from models import classify_edition, dedup_editions
 
@@ -461,6 +462,9 @@ class GoodreadsClient:
         self._blocked_until: dict[str, float] = {}
         # Goodreads' XML API answers some requests with a 503 error page; wait before retrying
         self.xml_retry_delay = 2.0
+        # The last resort for a search result's details, which needs the hit's Goodreads ids
+        self.open_library = OpenLibraryClient()
+        self._search_hints: dict[int, dict] = {}
         self._client = httpx.AsyncClient(timeout=30.0)
         # Starts from the baked-in value and self-heals if Goodreads rotates it.
         self._api_key = GRAPHQL_KEY
@@ -469,6 +473,15 @@ class GoodreadsClient:
 
     async def close(self) -> None:
         await self._client.aclose()
+        await self.open_library.close()
+
+    def _remember_hit(self, edition_id: int, work_id: int, author_id: int, author_name: str, title: str) -> None:
+        """Keep a search hit's Goodreads ids, which an Open Library lookup can't give."""
+        if not (edition_id and work_id and author_id):
+            return
+        self._search_hints[edition_id] = {"work_id": work_id, "author_id": author_id, "author_name": author_name, "title": title}
+        while len(self._search_hints) > 2000:
+            self._search_hints.pop(next(iter(self._search_hints)))
 
     # ------------------------------------------------------------------ #
     # Internal HTTP helpers
@@ -616,7 +629,26 @@ class GoodreadsClient:
             return await self._batch_graphql(legacy_ids)
         except GoodreadsBlockedError:
             logger.info("Goodreads blocks book queries; fetching %d books from its XML API", len(legacy_ids))
-            return await self._xml_books(legacy_ids)
+
+        blocked: Optional[GoodreadsBlockedError] = None
+        try:
+            found = await self._xml_books(legacy_ids)
+        except GoodreadsBlockedError as exc:
+            blocked, found = exc, []
+
+        # The last resort, for search results neither Goodreads API returned
+        have = {n["legacyId"] for n in found}
+        for legacy_id in legacy_ids:
+            hint = self._search_hints.get(legacy_id)
+            if legacy_id not in have and hint:
+                node = await self.open_library.book_node(legacy_id, hint)
+                if node:
+                    found.append(node)
+
+        if blocked and not found:
+            raise blocked
+        order = {lid: i for i, lid in enumerate(legacy_ids)}
+        return sorted(found, key=lambda n: order.get(n["legacyId"], len(order)))
 
     async def _batch_graphql(self, legacy_ids: list[int]) -> list[dict]:
         """Fetch multiple books in batched aliased GraphQL requests.
@@ -665,6 +697,14 @@ class GoodreadsClient:
             response.raise_for_status()
             return response.text
         return None
+
+    async def _xml_search(self, query: str) -> list[dict]:
+        logger.info("Goodreads blocks search queries; searching its XML API for %r", query)
+        text = await self._xml_get("/search/index.xml", {"q": query})
+        hits = parse_search(text) if text else []
+        for hit in hits:
+            self._remember_hit(hit["BookId"], hit["WorkId"], hit["AuthorId"], hit["AuthorName"], hit["Title"])
+        return [{"BookId": h["BookId"], "WorkId": h["WorkId"], "Author": {"Id": h["AuthorId"]}} for h in hits]
 
     async def _xml_books(self, legacy_ids: list[int]) -> list[dict]:
         results = []
@@ -1074,10 +1114,14 @@ class GoodreadsClient:
                     "WorkId": work.get("legacyId", 0),
                     "Author": {"Id": author_node.get("legacyId", 0)},
                 })
+                self._remember_hit(node.get("legacyId", 0), work.get("legacyId", 0), author_node.get("legacyId", 0),
+                                   author_node.get("name") or "", node.get("title") or "")
             if results:
                 return results
         except LookupError:
             pass
+        except GoodreadsBlockedError:
+            return await self._xml_search(query)
 
         # Fallback: author-field search (handles full names like "Kathryn Paige Harden"
         # that getSearchSuggestions returns RESOURCE_NOT_FOUND for).

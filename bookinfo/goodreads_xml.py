@@ -182,3 +182,27 @@ def series_by_work(text: str) -> dict[int, list[dict]]:
                 _series_entry(series_id, _text(sw.find("series"), "title"), _text(sw, "user_position"))
             )
     return series
+
+
+def parse_search(text: str) -> list[dict]:
+    """A search/index response: one hit per work, its best book, with titles and names."""
+    root = _parse(text)
+    results = root.find("search/results") if root is not None else None
+    if results is None:
+        raise ValueError("not a search response")
+
+    hits = []
+    for work in list(results):
+        book = work.find("best_book")
+        author = book.find("author") if book is not None else None
+        book_id = _int(_text(book, "id"))
+        if not book_id:
+            continue
+        hits.append({
+            "BookId": book_id,
+            "WorkId": _int(_text(work, "id")) or 0,
+            "AuthorId": _int(_text(author, "id")) or 0,
+            "AuthorName": _text(author, "name"),
+            "Title": _text(book, "title"),
+        })
+    return hits

@@ -1,0 +1,47 @@
+{
+ "numFound": 1,
+ "start": 0,
+ "numFoundExact": true,
+ "num_found": 1,
+ "documentation_url": "https://openlibrary.org/dev/docs/api/search",
+ "q": "id_goodreads:12067",
+ "offset": null,
+ "docs": [
+  {
+   "author_name": [
+    "Terry Pratchett",
+    "Neil Gaiman"
+   ],
+   "cover_i": 10482258,
+   "first_publish_year": 1990,
+   "isbn": [
+    "9783492285056",
+    "9782290315866",
+    "9788374692724",
+    "9780517126646"
+   ],
+   "key": "/works/OL453936W",
+   "language": [
+    "rus",
+    "chi",
+    "tur",
+    "ita"
+   ],
+   "number_of_pages_median": 400,
+   "publisher": [
+    "Harper",
+    "Timun Mas Narrativa",
+    "Bertrand Brasil",
+    "Prószyński i S-ka"
+   ],
+   "subtitle": "The Nice and Accurate Prophecies of Agnes Nutter, Witch",
+   "title": "Good Omens",
+   "id_goodreads": [
+    "360175",
+    "1115216",
+    "360174",
+    "12071"
+   ]
+  }
+ ]
+}
