@@ -25,6 +25,37 @@ All notable changes to the fork are recorded here.
 
 ### Fixed
 
+## [11.3.5] - 2026-12-07
+
+### New
+
+- **Books and authors keep working while Goodreads blocks its main API.** Since 3 December,
+  Goodreads rejects the book and author lookups this fork relies on, so searches failed with
+  "Unable to communicate with ReadarrAPI" and author refreshes stopped. `bookinfo` now falls back
+  to Goodreads' older XML API, which still answers with the same Goodreads ids, so nothing in your
+  library changes: searches, adding books and author refreshes go through it. Books looked up this
+  way come with one edition each, and books from an author's list mostly without a language, which
+  the default metadata profile accepts; a profile that excludes unknown languages will skip them.
+- **Hardcover and Open Library as last resorts for search results.** When neither Goodreads API
+  has a book from a search, `bookinfo` looks it up on Hardcover, if you set `HARDCOVER_API_KEY`
+  (create one in your Hardcover account settings), and then on Open Library. Authors are never
+  refreshed from them, as they don't know your library's Goodreads ids.
+- **Authors who have died are marked Ended,** from the date of death on their Goodreads profile, and
+  their details are refreshed monthly instead of weekly.
+
+### Fixed
+
+- **Readarr sends Goodreads far fewer requests.** Every author counted as still writing and was
+  refreshed every 2 days, and once lookups failed, every author every day: about 290 authors and
+  thousands of requests in a burst each noon in one library, enough to get it rate-limited.
+  Authors are now refreshed weekly, an author without a book in 25 years monthly, and after
+  Goodreads blocks a kind of request `bookinfo` stops sending it for 15 minutes
+  (`BOOKINFO_BLOCK_COOLDOWN`).
+- **A file Readarr couldn't identify is no longer searched for again after every refresh** while
+  lookups are failing; a failed search is retried after a day.
+- **Search and refresh errors say what went wrong,** such as Goodreads blocking lookups, instead of
+  "Unable to communicate with ReadarrAPI, returning status code: InternalServerError".
+
 ## [11.3.4] - 2026-10-31
 
 ### Fixed
