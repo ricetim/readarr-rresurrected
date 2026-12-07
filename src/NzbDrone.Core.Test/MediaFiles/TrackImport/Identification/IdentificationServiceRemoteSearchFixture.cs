@@ -96,17 +96,20 @@ namespace NzbDrone.Core.Test.MediaFiles.BookImport.Identification
         }
 
         [Test]
-        public void should_not_record_a_search_that_failed()
+        public void should_not_search_again_for_a_day_after_a_search_failed()
         {
+            // While Goodreads blocked lookups, every rescan searched again for each unidentified
+            // file. A failure proves nothing about the file, so the record expires after a day.
             GivenRemoteSearch(fails: true);
 
             Identify();
 
-            _files.Single().LastRemoteSearchTime.Should().NotHaveValue();
+            var retry = _files.Single().LastRemoteSearchTime + ImportDecisionMaker.RemoteSearchRetryAfter;
+            retry.Should().BeCloseTo(DateTime.UtcNow.AddDays(1), TimeSpan.FromMinutes(1));
         }
 
         [Test]
-        public void should_clear_the_record_when_a_search_that_was_due_again_fails()
+        public void should_search_again_when_a_failed_search_is_due()
         {
             // an expired record isn't loaded, so this is a search that happens to fail
             GivenRemoteSearch(fails: true);
@@ -114,8 +117,8 @@ namespace NzbDrone.Core.Test.MediaFiles.BookImport.Identification
 
             Identify();
 
-            _files.Single().LastRemoteSearchTime.Should().NotHaveValue();
             VerifyRemoteSearched(Times.Once());
+            _files.Single().LastRemoteSearchTime.Should().BeBefore(DateTime.UtcNow.AddDays(-28));
         }
 
         [Test]

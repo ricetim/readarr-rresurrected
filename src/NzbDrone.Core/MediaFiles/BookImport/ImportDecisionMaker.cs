@@ -51,7 +51,7 @@ namespace NzbDrone.Core.MediaFiles.BookImport
     {
         // How long a rescan trusts "searched, no match" before asking again, so books added to
         // Goodreads later are still found
-        private static readonly TimeSpan RemoteSearchRetryAfter = TimeSpan.FromDays(30);
+        public static readonly TimeSpan RemoteSearchRetryAfter = TimeSpan.FromDays(30);
 
         private readonly IEnumerable<IImportDecisionEngineSpecification<LocalBook>> _trackSpecifications;
         private readonly IEnumerable<IImportDecisionEngineSpecification<LocalEdition>> _bookSpecifications;

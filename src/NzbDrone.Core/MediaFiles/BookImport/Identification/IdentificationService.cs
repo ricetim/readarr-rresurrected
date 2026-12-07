@@ -233,18 +233,24 @@ namespace NzbDrone.Core.MediaFiles.BookImport.Identification
         }
 
         // A file the metadata service was asked about and couldn't identify is recorded, so rescans
-        // don't ask again. A match clears the record, and so does a failed search, which proves
-        // nothing. When nothing was asked the record stays as it was, so it still expires.
+        // don't ask again. A failed search proves nothing about the file, but repeating it after
+        // every refresh while Goodreads blocks lookups only prolongs the block, so it is recorded
+        // to expire after a day. A match clears the record. When nothing was asked the record
+        // stays as it was, so it still expires.
+        private static readonly TimeSpan FailedSearchRetryAfter = TimeSpan.FromDays(1);
+
         private static void RecordRemoteSearch(LocalEdition localBookRelease, bool searchFailed)
         {
-            if (localBookRelease.Edition != null || (localBookRelease.RemoteSearched && searchFailed))
+            if (localBookRelease.Edition != null)
             {
                 localBookRelease.LocalBooks.ForEach(x => x.LastRemoteSearchTime = null);
             }
             else if (localBookRelease.RemoteSearched)
             {
-                var now = DateTime.UtcNow;
-                localBookRelease.LocalBooks.ForEach(x => x.LastRemoteSearchTime = now);
+                var searched = searchFailed
+                    ? DateTime.UtcNow - (ImportDecisionMaker.RemoteSearchRetryAfter - FailedSearchRetryAfter)
+                    : DateTime.UtcNow;
+                localBookRelease.LocalBooks.ForEach(x => x.LastRemoteSearchTime = searched);
             }
         }
 
