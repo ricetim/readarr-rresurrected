@@ -78,9 +78,57 @@ namespace NzbDrone.Core.Test.MusicTests
         }
 
         [Test]
-        public void should_return_true_if_running_author_last_refreshed_more_than_24_hours_ago()
+        public void should_return_true_if_running_author_last_refreshed_more_than_a_week_ago()
         {
+            _author.LastInfoSync = DateTime.UtcNow.AddDays(-8);
+
+            Subject.ShouldRefresh(_author).Should().BeTrue();
+        }
+
+        [Test]
+        public void should_return_false_if_running_author_last_refreshed_less_than_a_week_ago()
+        {
+            // Every author counts as continuing, as Goodreads doesn't say otherwise; refreshing
+            // them all every two days sent Goodreads thousands of requests a day
             GivenAuthorLastRefreshedThreeDaysAgo();
+
+            Subject.ShouldRefresh(_author).Should().BeFalse();
+        }
+
+        private void GivenNewestBookReleasedYearsAgo(int years)
+        {
+            Mocker.GetMock<IBookService>()
+                  .Setup(s => s.GetBooksByAuthor(_author.Id))
+                  .Returns(Builder<Book>.CreateListOfSize(2)
+                                        .All()
+                                        .With(e => e.ReleaseDate = DateTime.Today.AddYears(-years))
+                                        .Build()
+                                        .ToList());
+        }
+
+        [Test]
+        public void should_refresh_an_author_without_a_book_in_25_years_like_an_ended_one()
+        {
+            GivenNewestBookReleasedYearsAgo(26);
+            _author.LastInfoSync = DateTime.UtcNow.AddDays(-8);
+
+            Subject.ShouldRefresh(_author).Should().BeFalse();
+        }
+
+        [Test]
+        public void should_still_refresh_an_author_without_a_book_in_25_years_monthly()
+        {
+            GivenNewestBookReleasedYearsAgo(26);
+            GivenAuthorLastRefreshedMonthsAgo();
+
+            Subject.ShouldRefresh(_author).Should().BeTrue();
+        }
+
+        [Test]
+        public void should_refresh_an_author_with_a_book_in_25_years_weekly()
+        {
+            GivenNewestBookReleasedYearsAgo(24);
+            _author.LastInfoSync = DateTime.UtcNow.AddDays(-8);
 
             Subject.ShouldRefresh(_author).Should().BeTrue();
         }

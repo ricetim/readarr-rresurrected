@@ -40,13 +40,18 @@ namespace NzbDrone.Core.Books
                 return false;
             }
 
-            if (author.Metadata.Value.Status == AuthorStatusType.Continuing && author.LastInfoSync < DateTime.UtcNow.AddDays(-2))
+            var lastBook = _bookService.GetBooksByAuthor(author.Id).MaxBy(e => e.ReleaseDate);
+
+            // Every author counts as continuing unless known dead, as Goodreads doesn't say
+            // whether one has stopped writing: a weekly refresh, and none for an author without
+            // a book in 25 years, keep the library from flooding Goodreads with requests
+            var active = lastBook?.ReleaseDate == null || lastBook.ReleaseDate > DateTime.UtcNow.AddYears(-25);
+
+            if (author.Metadata.Value.Status == AuthorStatusType.Continuing && active && author.LastInfoSync < DateTime.UtcNow.AddDays(-7))
             {
-                _logger.Trace("Author {0} is continuing and has not been refreshed in 2 days, should refresh.", author.Name);
+                _logger.Trace("Author {0} is continuing and has not been refreshed in 7 days, should refresh.", author.Name);
                 return true;
             }
-
-            var lastBook = _bookService.GetBooksByAuthor(author.Id).MaxBy(e => e.ReleaseDate);
 
             if (lastBook != null && lastBook.ReleaseDate > DateTime.UtcNow.AddDays(-30))
             {
