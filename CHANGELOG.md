@@ -25,6 +25,15 @@ All notable changes to the fork are recorded here.
 
 ### Fixed
 
+## [11.3.6] - 2026-12-07
+
+### Fixed
+
+- **A search no longer fails because Goodreads errors on one of its results.** Goodreads' older API,
+  which 11.3.5 falls back to, sometimes answers a book with an error, and that failed the whole
+  search with "Upstream returned HTTP 503". The other results are now shown, and the failing book is
+  looked up on Hardcover (with `HARDCOVER_API_KEY`) or Open Library instead.
+
 ## [11.3.5] - 2026-12-07
 
 ### New
