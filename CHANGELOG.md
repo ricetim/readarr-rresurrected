@@ -25,6 +25,26 @@ All notable changes to the fork are recorded here.
 
 ### Fixed
 
+## [11.3.9] - 2026-12-17
+
+### Fixed
+
+- **Adding books and refreshing authors work again (#20).** Since 2026-12-14 Goodreads answers some
+  of its pages with a check only a browser can pass. That broke author refreshes and adding books
+  with "HTTP 202 without editions" or "without XML". `bookinfo` now:
+  - reads an author's books through Goodreads' API, which still answers;
+  - finds a book from the edition you picked instead of from the work's editions page;
+  - looks up a single book you refresh by its monitored edition.
+
+  A `work:` search, which names no edition, still can't be answered while Goodreads checks
+  that page. A page Goodreads checks is left alone for 15 minutes instead of being asked again by
+  every refresh.
+- **Refreshing an author no longer deletes a book's other editions.** Goodreads' older API, used
+  since 11.3.5, lists one edition per book. When it answered, an author refresh deleted every other
+  edition of the book that wasn't monitored, added by hand or holding files. Editions missing from
+  such an answer are now kept, and it can't change which edition is monitored. Editions already
+  removed return once Goodreads lists a book's editions in full again.
+
 ## [11.3.8] - 2026-12-07
 
 ### Fixed
