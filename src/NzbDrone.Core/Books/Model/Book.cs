@@ -45,6 +45,11 @@ namespace NzbDrone.Core.Books
         [MemberwiseEqualityIgnore]
         public AddBookOptions AddOptions { get; set; }
 
+        // Not stored: the metadata lists only some of the book's editions, so one missing from it
+        // may still exist and must not be deleted
+        [MemberwiseEqualityIgnore]
+        public bool EditionsIncomplete { get; set; }
+
         // These are dynamically queried from other tables
         [MemberwiseEqualityIgnore]
         public LazyLoaded<AuthorMetadata> AuthorMetadata { get; set; }

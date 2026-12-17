@@ -259,9 +259,12 @@ namespace NzbDrone.Core.MetadataSource.BookInfo
                 }
 
                 var missingBooks = bookIds.ExceptBy(x => x.ToString(), books, x => x.ForeignBookId, StringComparer.Ordinal).ToList();
+
+                // The edition each hit found, by which bookinfo finds the work (issue #20)
+                var editionOf = result.GroupBy(x => x.WorkId).ToDictionary(x => x.Key, x => x.First().BookId);
                 foreach (var book in missingBooks)
                 {
-                    books.AddRange(SearchByGoodreadsWorkId(book));
+                    books.AddRange(SearchByGoodreadsWorkId(book, editionOf.GetValueOrDefault(book)));
                 }
 
                 return books;
@@ -328,11 +331,11 @@ namespace NzbDrone.Core.MetadataSource.BookInfo
             }
         }
 
-        public List<Book> SearchByGoodreadsWorkId(int id)
+        public List<Book> SearchByGoodreadsWorkId(int id, int editionId = 0)
         {
             try
             {
-                var tuple = GetBookInfo(id.ToString());
+                var tuple = GetBookInfo(id.ToString(), editionId > 0 ? editionId.ToString() : null);
                 AddDbIds(tuple.Item1, tuple.Item2, tuple.Item3.ToDictionary(x => x.ForeignAuthorId));
                 return new List<Book> { tuple.Item2 };
             }
@@ -927,7 +930,8 @@ namespace NzbDrone.Core.MetadataSource.BookInfo
                 CleanTitle = Parser.Parser.CleanAuthorName(resource.Title),
                 ReleaseDate = resource.ReleaseDate,
                 Genres = resource.Genres,
-                RelatedBooks = resource.RelatedWorks
+                RelatedBooks = resource.RelatedWorks,
+                EditionsIncomplete = resource.EditionsIncomplete
             };
 
             book.Links.Add(new Links { Url = resource.Url, Name = "Goodreads Editions" });

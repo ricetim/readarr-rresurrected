@@ -50,15 +50,21 @@ It fetches from Goodreads' GraphQL and XML APIs (the query shapes are replicated
 - Listens on port **28202**.
 - Routes: `/author/{id}`, `/author/changed`, `/work/{id}`, `/book/{edition_id}`, `/book/bulk` (GET + POST), `/series/{id}`, `/search`, `/recommended`, and `DELETE /cache/author/{id}`.
 - Readarr identifies a book by its Goodreads **work** id, and Goodreads has no work-by-id query.
-  `/work/{id}` reads one edition id from the work's public editions page and hydrates it,
-  accepting it only if the edition's work is the one asked for: work and book ids share one
-  numeric space, so an unchecked lookup returns an unrelated book.
+  `/work/{id}` builds the work from its best book, as every book Goodreads returns names it.
+  The edition Readarr sends (`?edition=`, sent by adding a book, manual import and single-book
+  refresh) leads to that best book. Without a usable edition, `/work` reads the best book from the
+  work's public editions page, which Goodreads has challenged since 2026-12-14. A book is used only
+  if its work is the one asked for: work and book ids share one numeric space, so an unchecked
+  lookup returns an unrelated book.
 - Long author fetches are paginated in the background. `/author/{id}` returns the works fetched
   so far with `"Partial": true`, and `RefreshAuthorService` polls it every few seconds until the
   payload is complete, giving up after 300s without new works. While data is partial, refreshes
   must not delete anything: an entity missing from a partial payload may simply not have arrived
   yet. `RefreshBookService` never deletes books, and `RefreshSeriesService` skips deletions while
-  `Author.IsPartial` is set.
+  `Author.IsPartial` is set. A work from the XML API, Hardcover or Open Library carries only one
+  or two of its editions, and says so with `"EditionsIncomplete": true` (`Book.EditionsIncomplete`,
+  not stored). `RefreshBookService` then deletes none of the book's editions, and an edition it adds
+  doesn't take over the monitor.
 - Env vars: `GOOGLE_BOOKS_API_KEY`, `HARDCOVER_API_KEY`, `BOOKINFO_LOG_DIR`, `BOOKINFO_LOG_KEEP`, `BOOKINFO_GR_RATE` (Goodreads req/sec), `BOOKINFO_BATCH_SIZE`, `BOOKINFO_XML_RATE`, `BOOKINFO_BLOCK_COOLDOWN`, `BOOKINFO_CONTACT`.
 - Since 2026-12-03 Goodreads' firewall blocks GraphQL book (and sometimes author) queries from
   non-browser clients (`WAFForbiddenException`, often in a 200 body). `getSearchSuggestions`
@@ -74,6 +80,12 @@ It fetches from Goodreads' GraphQL and XML APIs (the query shapes are replicated
   spaces only their starts. Every other caller asks the XML API first, because those books go
   into the library. Every source is turned into GraphQL-shaped nodes so `map_book`/`map_work`
   serve them all. Don't send a browser User-Agent to get past the block.
+- Since 2026-12-14 Goodreads also answers some of its page URLs (`/author/list/{id}`,
+  `/author/show/{id}`, `/work/editions/{id}`) with a firewall challenge: HTTP 202, an empty body
+  and `x-amzn-waf-action: challenge`. The XML API is called only in its `.xml` URL form (`/author/list/{id}.xml`),
+  which still answers. A challenge blocks that endpoint for the block cooldown (`_is_waf_challenge`,
+  `_xml_endpoint`). If Goodreads challenges the `.xml` URLs too, the XML API is closed to bookinfo.
+  Never look for another URL that still answers, and never make bookinfo look like a browser.
 
 **How the C# side reaches it:** `src/NzbDrone.Core/MetadataSource/MetadataRequestBuilder.cs` reads
 the `READARR_METADATA_URL` env var, defaulting to `http://localhost:28202/{route}`. There is **no

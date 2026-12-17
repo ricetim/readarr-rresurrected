@@ -143,11 +143,13 @@ class TestFallbackWhenGraphqlIsBlocked:
         respx.post(GRAPHQL_URL).mock(return_value=httpx.Response(200, json=WAF))
 
         def author_list(request):
-            page = int(parse_qs(urlparse(str(request.url)).query).get("page", ["1"])[0])
-            assert page == 1
+            query = parse_qs(urlparse(str(request.url)).query)
+            assert int(query.get("page", ["1"])[0]) == 1
+            # Since 2026-12 Goodreads challenges the page form, /author/list/{id}?format=xml (issue #20)
+            assert "format" not in query
             return _xml(AUTHOR_LIST)
 
-        respx.get(f"{XML_BASE}/author/list/6540057").mock(side_effect=author_list)
+        respx.get(f"{XML_BASE}/author/list/6540057.xml").mock(side_effect=author_list)
         respx.get(f"{XML_BASE}/series/list/6540057.xml").mock(return_value=_xml(SERIES_LIST))
         client = GoodreadsClient(rate=1000)
 
@@ -158,6 +160,8 @@ class TestFallbackWhenGraphqlIsBlocked:
         assert author["Name"] == "Andy Weir"
         assert [w["ForeignId"] for w in author["Works"]] == [79106958, 21825181, 56402016]
         assert next_token == "xml:2"
+        # author/list gives one of each work's editions; Readarr mustn't delete the others
+        assert all(w["EditionsIncomplete"] for w in author["Works"])
         await client.close()
 
     @respx.mock
@@ -176,7 +180,7 @@ class TestFallbackWhenGraphqlIsBlocked:
             requested.append(page)
             return _xml(pages[page])
 
-        respx.get(f"{XML_BASE}/author/list/6540057").mock(side_effect=author_list)
+        respx.get(f"{XML_BASE}/author/list/6540057.xml").mock(side_effect=author_list)
         respx.get(f"{XML_BASE}/series/list/6540057.xml").mock(return_value=_xml(SERIES_LIST))
         client = GoodreadsClient(rate=1000)
         partial = {"ForeignId": 6540057, "Name": "Andy Weir", "Works": [{"ForeignId": 79106958, "Title": "Project Hail Mary", "Books": []}], "Series": []}
@@ -194,7 +198,7 @@ class TestFallbackWhenGraphqlIsBlocked:
         """Without them, a refresh would read the author as having no series and drop the links."""
         respx.post(GRAPHQL_URL).mock(return_value=httpx.Response(200, json=WAF))
         listed = AUTHOR_LIST.replace("<id>79106958</id>", "<id>2817985</id>")
-        respx.get(f"{XML_BASE}/author/list/6540057").mock(return_value=_xml(listed))
+        respx.get(f"{XML_BASE}/author/list/6540057.xml").mock(return_value=_xml(listed))
         respx.get(f"{XML_BASE}/series/list/6540057.xml").mock(return_value=_xml(SERIES_LIST))
         client = GoodreadsClient(rate=1000)
 
@@ -226,7 +230,7 @@ class TestAuthorWhenOnlyBookQueriesAreBlocked:
 
         respx.post(GRAPHQL_URL).mock(side_effect=graphql)
         book_show = respx.get(url__regex=rf"{XML_BASE}/book/show/.*").mock(return_value=_xml(BOOK_SHOW))
-        respx.get(f"{XML_BASE}/author/list/6540057").mock(return_value=_xml(AUTHOR_LIST))
+        respx.get(f"{XML_BASE}/author/list/6540057.xml").mock(return_value=_xml(AUTHOR_LIST))
         respx.get(f"{XML_BASE}/series/list/6540057.xml").mock(return_value=_xml(SERIES_LIST))
         client = GoodreadsClient(rate=1000)
 
@@ -286,7 +290,7 @@ class TestLanguagesOfTranslatedWorks:
         respx.post(GRAPHQL_URL).mock(return_value=httpx.Response(200, json=WAF))
         listed = AUTHOR_LIST.replace("<title>Artemis</title>", "<title>Ledigs legendäres Lesevergnügen</title>") \
                             .replace("<title_without_series>Artemis</title_without_series>", "<title_without_series>Ledigs legendäres Lesevergnügen</title_without_series>")
-        respx.get(f"{XML_BASE}/author/list/6540057").mock(return_value=_xml(listed))
+        respx.get(f"{XML_BASE}/author/list/6540057.xml").mock(return_value=_xml(listed))
         respx.get(f"{XML_BASE}/series/list/6540057.xml").mock(return_value=_xml(SERIES_LIST))
         german = BOOK_SHOW.replace("<language_code>eng</language_code>", "<language_code>ger</language_code>")
         book_show = respx.get(url__regex=rf"{XML_BASE}/book/show/.*").mock(return_value=_xml(german))
@@ -344,7 +348,7 @@ class TestReviewRegressions:
 
         monkeypatch.setattr(client, "get_author_works_page", works_page)
         monkeypatch.setattr(client, "_batch_graphql", blocked)
-        respx.get(f"{XML_BASE}/author/list/6540057").mock(return_value=_xml(AUTHOR_LIST.replace('total="93"', 'total="30"')))
+        respx.get(f"{XML_BASE}/author/list/6540057.xml").mock(return_value=_xml(AUTHOR_LIST.replace('total="93"', 'total="30"')))
         respx.get(f"{XML_BASE}/series/list/6540057.xml").mock(return_value=_xml(SERIES_LIST))
 
         done = await client.complete_author_background(6540057, partial, "kca://author/x", first_page_next_token="tok")
@@ -361,7 +365,7 @@ class TestReviewRegressions:
               .replace("<id>54493401</id>", "<id>999</id>")
               .replace("<ratings_count>1963718</ratings_count>", "<ratings_count>5</ratings_count>"))
         pages = iter([_xml(p1), _xml(p2)])
-        respx.get(f"{XML_BASE}/author/list/6540057").mock(side_effect=lambda request: next(pages))
+        respx.get(f"{XML_BASE}/author/list/6540057.xml").mock(side_effect=lambda request: next(pages))
         respx.get(f"{XML_BASE}/series/list/6540057.xml").mock(return_value=_xml(SERIES_LIST))
         works: dict = {}
 
@@ -371,12 +375,17 @@ class TestReviewRegressions:
         await client.close()
 
     @respx.mock
-    @pytest.mark.parametrize("response", [httpx.Response(202, text=""), httpx.Response(200, text="<html>Sign in</html>"), httpx.Response(404, text="")])
-    async def test_an_unusable_series_list_fails_the_author(self, response):
+    @pytest.mark.parametrize("response, error", [
+        # Goodreads' firewall challenge, which blocks the endpoint for the cooldown
+        (httpx.Response(202, text=""), GoodreadsBlockedError),
+        (httpx.Response(200, text="<html>Sign in</html>"), GoodreadsDataError),
+        (httpx.Response(404, text=""), GoodreadsDataError),
+    ])
+    async def test_an_unusable_series_list_fails_the_author(self, response, error):
         """Read as "no series", it would make Readarr delete every series link of the author."""
         client = GoodreadsClient(rate=1000)
         respx.get(f"{XML_BASE}/series/list/6540057.xml").mock(return_value=response)
-        with pytest.raises(GoodreadsDataError):
+        with pytest.raises(error):
             await client._xml_author_series(6540057)
         await client.close()
 
@@ -386,7 +395,7 @@ class TestReviewRegressions:
         client = GoodreadsClient(rate=1000)
         respx.post(GRAPHQL_URL).mock(return_value=httpx.Response(200, json=WAF))
         respx.get(f"{XML_BASE}/book/show/12067.xml").mock(return_value=httpx.Response(202, text=""))
-        with pytest.raises(GoodreadsDataError):
+        with pytest.raises(GoodreadsBlockedError):
             await client.batch_graphql([12067])
         await client.close()
 
@@ -411,7 +420,7 @@ class TestReviewRegressions:
             raise GoodreadsBlockedError("getWorksByContributor", 900)
 
         monkeypatch.setattr(client, "get_author_works_page", works_page)
-        respx.get(f"{XML_BASE}/author/list/6540057").mock(return_value=_xml(AUTHOR_LIST.replace('total="93"', 'total="30"')))
+        respx.get(f"{XML_BASE}/author/list/6540057.xml").mock(return_value=_xml(AUTHOR_LIST.replace('total="93"', 'total="30"')))
         respx.get(f"{XML_BASE}/series/list/6540057.xml").mock(return_value=_xml(SERIES_LIST))
 
         done = await client.complete_author_background(6540057, {"Name": "Andy Weir", "Works": []}, "kca", first_page_next_token="tok")
@@ -426,7 +435,7 @@ class TestReviewRegressions:
             f"<series_work><id>{i}</id><user_position>1</user_position><series><id>{i}</id><title>S{i}</title></series>"
             f"<work><id>{i}</id></work></series_work>" for i in range(1000, 1294)) + "</series_works>")
         respx.post(GRAPHQL_URL).mock(return_value=httpx.Response(200, json=WAF))
-        respx.get(f"{XML_BASE}/author/list/6540057").mock(return_value=_xml(AUTHOR_LIST.replace('total="93"', 'total="30"')))
+        respx.get(f"{XML_BASE}/author/list/6540057.xml").mock(return_value=_xml(AUTHOR_LIST.replace('total="93"', 'total="30"')))
         respx.get(f"{XML_BASE}/series/list/6540057.xml").mock(return_value=_xml(many))
         client = GoodreadsClient(rate=1000)
 
@@ -516,4 +525,164 @@ class TestOverlappingRequests:
             await client._xml_books([1, 2, 3])
 
         assert len(sent) == 1
+        await client.close()
+
+
+CHALLENGE = httpx.Response(202, text="", headers={"x-amzn-waf-action": "challenge"})
+
+
+class TestChallenges:
+    """Since 2026-12-14 Goodreads answers some page URLs with a firewall challenge (HTTP 202,
+    x-amzn-waf-action: challenge) that only a browser passes (issue #20). A challenge blocks its
+    endpoint for the cooldown instead of being asked again by every refresh."""
+
+    def test_an_endpoint_is_named_without_its_ids(self):
+        from goodreads import _xml_endpoint
+
+        assert _xml_endpoint("/author/list/2522.xml") == "xml author/list"
+        assert _xml_endpoint("/book/show/12067.xml") == "xml book/show"
+        assert _xml_endpoint("/search/index.xml") == "xml search/index"
+
+    @respx.mock
+    async def test_a_challenge_blocks_only_its_endpoint(self):
+        author_list = respx.get(f"{XML_BASE}/author/list/6540057.xml").mock(return_value=CHALLENGE)
+        book_show = respx.get(f"{XML_BASE}/book/show/12067.xml").mock(return_value=_xml(BOOK_SHOW))
+        client = GoodreadsClient(rate=1000)
+
+        for _ in range(2):
+            with pytest.raises(GoodreadsBlockedError) as blocked:
+                await client._xml_author_page(6540057, 1)
+        books, failure = await client._xml_books([12067])
+
+        assert author_list.call_count == 1
+        assert blocked.value.reason == "a WAF challenge"
+        assert book_show.called and len(books) == 1 and failure is None
+        await client.close()
+
+    @respx.mock
+    async def test_a_challenged_editions_page_is_not_asked_again(self):
+        page = respx.get(f"{XML_BASE}/work/editions/817").mock(return_value=CHALLENGE)
+        client = GoodreadsClient(rate=1000)
+
+        for _ in range(2):
+            with pytest.raises(GoodreadsBlockedError):
+                await client.get_work(817)
+
+        assert page.call_count == 1
+        await client.close()
+
+    @respx.mock
+    async def test_a_challenged_series_is_an_error_not_a_parse_failure(self):
+        respx.get(f"{XML_BASE}/series/show/40650.xml").mock(return_value=CHALLENGE)
+        client = GoodreadsClient(rate=1000)
+
+        with pytest.raises(GoodreadsBlockedError):
+            await client.get_series(40650)
+        await client.close()
+
+
+class TestEditionsIncomplete:
+    """A work from Goodreads' XML API carries one or two of its editions, and Readarr deleted every
+    other edition it had that wasn't monitored, added by hand or holding files (issue #20)."""
+
+    def test_a_work_without_its_editions_says_so(self):
+        node = node_from_book_show(BOOK_SHOW)
+        assert map_work(node, [map_book(node, 1654)], 1654)["EditionsIncomplete"] is True
+
+    def test_a_work_with_its_editions_does_not(self):
+        node = node_from_book_show(BOOK_SHOW)
+        node["work"]["editions"] = {"edges": [{"node": dict(node)}]}
+        assert map_work(node, [map_book(node, 1654)], 1654)["EditionsIncomplete"] is False
+
+
+# The fixture's work's best book, as another edition: no original title, so the work is named
+# after whichever book it was built from
+BEST_BOOK = (BOOK_SHOW.replace("<id>12067</id>", "<id>12070</id>", 1)
+             .replace("<title>Good Omens: The Nice and Accurate Prophecies of Agnes Nutter, Witch</title>", "<title>Good Omens</title>", 1)
+             .replace("<original_title>Good Omens: The Nice and Accurate Prophecies of Agnes Nutter, Witch</original_title>", "<original_title></original_title>"))
+TRANSLATION = BOOK_SHOW.replace("<original_title>Good Omens: The Nice and Accurate Prophecies of Agnes Nutter, Witch</original_title>", "<original_title></original_title>")
+
+
+class TestWorkFromItsEdition:
+    """Since 2026-12 Goodreads challenges the work's editions page, which /work read only for its
+    best book; the edition Readarr sends names it (issue #20)."""
+
+    @respx.mock
+    async def test_a_work_comes_from_the_requested_edition_and_its_best_book(self):
+        respx.post(GRAPHQL_URL).mock(return_value=httpx.Response(200, json=WAF))
+        editions_page = respx.get(f"{XML_BASE}/work/editions/4110990").mock(return_value=CHALLENGE)
+        respx.get(f"{XML_BASE}/book/show/12067.xml").mock(return_value=_xml(TRANSLATION))
+        respx.get(f"{XML_BASE}/book/show/12070.xml").mock(return_value=_xml(BEST_BOOK))
+        client = GoodreadsClient(rate=1000)
+
+        work = await client.get_work(4110990, 12067)
+
+        assert not editions_page.called
+        assert [b["ForeignId"] for b in work["Books"]] == [12070, 12067]
+        # Named after the best book, not the edition asked for, which may be a translation
+        assert work["Title"] == "Good Omens"
+        assert work["EditionsIncomplete"] is True
+        await client.close()
+
+    @respx.mock
+    async def test_the_requested_edition_serves_when_the_best_book_fails(self):
+        respx.post(GRAPHQL_URL).mock(return_value=httpx.Response(200, json=WAF))
+        respx.get(f"{XML_BASE}/book/show/12067.xml").mock(return_value=_xml(BOOK_SHOW))
+        respx.get(f"{XML_BASE}/book/show/12070.xml").mock(return_value=httpx.Response(503, text="<html>unexpected error</html>"))
+        client = GoodreadsClient(rate=1000)
+        client.xml_retry_delay = 0
+
+        work = await client.get_work(4110990, 12067)
+
+        assert [b["ForeignId"] for b in work["Books"]] == [12067]
+        await client.close()
+
+    @respx.mock
+    @pytest.mark.parametrize("answer", [
+        httpx.Response(200, text=BOOK_SHOW.replace("<id type=\"integer\">4110990</id>", "<id type=\"integer\">999</id>")),
+        httpx.Response(404, text="not found"),
+        httpx.Response(503, text="<html>unexpected error</html>"),
+    ])
+    async def test_an_unusable_edition_falls_back_to_the_editions_page(self, answer):
+        """An edition of another work, a missing one or a failure isn't the work being missing."""
+        respx.post(GRAPHQL_URL).mock(return_value=httpx.Response(200, json=WAF))
+        respx.get(f"{XML_BASE}/book/show/12067.xml").mock(return_value=answer)
+        editions_page = respx.get(f"{XML_BASE}/work/editions/4110990").mock(return_value=CHALLENGE)
+        client = GoodreadsClient(rate=1000)
+        client.xml_retry_delay = 0
+
+        with pytest.raises(GoodreadsBlockedError):
+            await client.get_work(4110990, 12067)
+
+        assert editions_page.called
+        await client.close()
+
+    @respx.mock
+    async def test_a_made_up_google_books_edition_is_not_looked_up(self):
+        """Its id, read as a Goodreads id, names some other book."""
+        from google_books import _synthetic_foreign_id
+
+        respx.post(GRAPHQL_URL).mock(return_value=httpx.Response(200, json=WAF))
+        book_show = respx.get(url__regex=rf"{XML_BASE}/book/show/.*").mock(return_value=_xml(BOOK_SHOW))
+        respx.get(f"{XML_BASE}/work/editions/4110990").mock(return_value=CHALLENGE)
+        client = GoodreadsClient(rate=1000)
+
+        with pytest.raises(GoodreadsBlockedError):
+            await client.get_work(4110990, _synthetic_foreign_id(4110990))
+
+        assert not book_show.called
+        await client.close()
+
+    @respx.mock
+    async def test_an_edition_that_fails_fails_the_work_rather_than_being_left_out(self):
+        """Left out, Readarr would report the edition as not being one of the work's."""
+        respx.post(GRAPHQL_URL).mock(return_value=httpx.Response(200, json=WAF))
+        respx.get(f"{XML_BASE}/book/show/12067.xml").mock(return_value=httpx.Response(503, text="<html>unexpected error</html>"))
+        respx.get(f"{XML_BASE}/work/editions/4110990").mock(return_value=httpx.Response(200, text='<a href="/book/show/12070.Good_Omens">'))
+        respx.get(f"{XML_BASE}/book/show/12070.xml").mock(return_value=_xml(BEST_BOOK))
+        client = GoodreadsClient(rate=1000)
+        client.xml_retry_delay = 0
+
+        with pytest.raises(httpx.HTTPStatusError):
+            await client.get_work(4110990, 12067)
         await client.close()

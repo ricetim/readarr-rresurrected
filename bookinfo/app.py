@@ -114,7 +114,7 @@ def _upstream_error(exc: Exception, context: str) -> HTTPException:
         minutes = max(1, round(exc.retry_in / 60))
         return HTTPException(
             status_code=502,
-            detail=f"Goodreads is blocking {exc.operation} requests from this instance (WAFForbiddenException); "
+            detail=f"Goodreads is blocking {exc.operation} requests from this instance ({exc.reason}); "
             f"bookinfo will try again in about {minutes} minutes",
         )
 

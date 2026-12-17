@@ -14,5 +14,8 @@ namespace NzbDrone.Core.MetadataSource.BookInfo
         public List<BookResource> Books { get; set; }
         public List<SeriesResource> Series { get; set; } = new List<SeriesResource>();
         public List<AuthorResource> Authors { get; set; } = new List<AuthorResource>();
+
+        // Books lists only some of the work's editions, as from Goodreads' XML API
+        public bool EditionsIncomplete { get; set; }
     }
 }

@@ -368,6 +368,9 @@ def map_work(gql_book: dict, editions: list[dict], author_foreign_id: int) -> di
         "RelatedWorks": [],
         "Authors": _work_authors(author_foreign_id, editions, books),
         "Books": books,
+        # Goodreads' XML API, Hardcover and Open Library give a book without its work's other
+        # editions; Readarr mustn't read the editions left out as deleted (issue #20)
+        "EditionsIncomplete": not (work.get("editions") or {}).get("edges"),
     }
 
 
@@ -430,10 +433,11 @@ class GoodreadsBlockedError(RuntimeError):
     search queries still pass; before that it rate-limited busy IPs the same way.
     """
 
-    def __init__(self, operation: str, retry_in: float = 0):
+    def __init__(self, operation: str, retry_in: float = 0, reason: str = "WAFForbiddenException"):
         super().__init__(f"Goodreads is blocking {operation} requests")
         self.operation = operation
         self.retry_in = retry_in
+        self.reason = reason
 
 
 def _graphql_operation(query: str) -> str:
@@ -450,6 +454,25 @@ def _is_waf_block(response: httpx.Response) -> bool:
     except ValueError:
         return False
     return any(e.get("errorType") == "WAFForbiddenException" for e in errors)
+
+
+def _is_waf_challenge(response: httpx.Response) -> bool:
+    """Goodreads' firewall asking for a browser check: HTTP 202, an empty body, x-amzn-waf-action.
+
+    Only a browser passes one. Since 2026-12-14 Goodreads challenges some page URLs, such as
+    /author/list/{id} and /work/editions/{id}, from any client (issue #20).
+    """
+    if response.headers.get("x-amzn-waf-action"):
+        return True
+    return response.status_code == 202 and not response.text.strip()
+
+
+def _xml_endpoint(path: str) -> str:
+    """The XML API endpoint a path calls, "xml author/list" for /author/list/2522.xml.
+
+    Goodreads challenges some endpoints and not others, so a challenge blocks only its own.
+    """
+    return "xml " + "/".join(path.strip("/").split("/")[:2]).removesuffix(".xml")
 
 
 class RateLimiter:
@@ -485,6 +508,7 @@ class GoodreadsClient:
         # sending a whole refresh's worth of requests into the block
         self.block_cooldown = float(os.getenv("BOOKINFO_BLOCK_COOLDOWN", "900"))
         self._blocked_until: dict[str, float] = {}
+        self._block_reasons: dict[str, str] = {}
         # Goodreads' XML API answers some requests with a 503 error page; wait before retrying
         self.xml_retry_delay = 2.0
         # Goodreads' XML API terms allowed one request a second; BOOKINFO_GR_RATE is for GraphQL
@@ -680,17 +704,19 @@ class GoodreadsClient:
     def check_not_blocked(self, operation: str) -> None:
         retry_in = self._blocked_until.get(operation, 0) - time.monotonic()
         if retry_in > 0:
-            raise GoodreadsBlockedError(operation, retry_in)
+            raise GoodreadsBlockedError(operation, retry_in, self._block_reasons.get(operation, "WAFForbiddenException"))
 
-    def mark_blocked(self, operation: str) -> None:
+    def mark_blocked(self, operation: str, reason: str = "WAFForbiddenException") -> None:
         """Record a block and raise it; requests of this kind fail fast until the cooldown ends."""
         self._blocked_until[operation] = time.monotonic() + self.block_cooldown
+        self._block_reasons[operation] = reason
         logger.warning(
-            "Goodreads is blocking %s requests (WAFForbiddenException); not sending more for %ds",
+            "Goodreads is blocking %s requests (%s); not sending more for %ds",
             operation,
+            reason,
             self.block_cooldown,
         )
-        raise GoodreadsBlockedError(operation, self.block_cooldown)
+        raise GoodreadsBlockedError(operation, self.block_cooldown, reason)
 
     async def graphql_query(self, query: str, variables: dict) -> dict:
         return await self._graphql_raw({"query": query, "variables": variables})
@@ -778,17 +804,27 @@ class GoodreadsClient:
     # ------------------------------------------------------------------
 
     async def _xml_get(self, path: str, params: Optional[dict] = None) -> Optional[str]:
-        """An XML API response's text, or None for a 404."""
+        """An XML API response's text, or None for a 404.
+
+        A challenge blocks its endpoint for the cooldown. Never answer one by trying another URL
+        for the same data, or by looking like a browser: if Goodreads challenges the API's own
+        URLs, the XML API is closed to bookinfo.
+        """
+        endpoint = _xml_endpoint(path)
         self.check_not_blocked("xml api")
+        self.check_not_blocked(endpoint)
         for attempt in range(3):
             await self._xml_rate_limiter.acquire()
             # Again after the wait: a request queued behind one that found a block isn't sent
             self.check_not_blocked("xml api")
+            self.check_not_blocked(endpoint)
             response = await self._client.get(f"{XML_BASE}{path}", params={**(params or {}), "key": XML_KEY})
             if response.status_code == 404:
                 return None
             if response.status_code == 403:
                 self.mark_blocked("xml api")
+            if _is_waf_challenge(response):
+                self.mark_blocked(endpoint, "a WAF challenge")
             if response.status_code >= 500 and attempt < 2:
                 await asyncio.sleep(self.xml_retry_delay * (attempt + 1))
                 continue
@@ -841,7 +877,8 @@ class GoodreadsClient:
         return results, failure
 
     async def _xml_author_page(self, author_id: int, page: int) -> tuple[str, list[dict], int, int]:
-        text = await self._xml_get(f"/author/list/{author_id}", {"format": "xml", "page": page})
+        # The API's .xml form: since 2026-12 Goodreads challenges the page form, ?format=xml or not
+        text = await self._xml_get(f"/author/list/{author_id}.xml", {"page": page})
         if text is None:
             raise LookupError("Author not found in Goodreads")
         return parse_author_list(text)
@@ -1054,12 +1091,11 @@ class GoodreadsClient:
 
     async def get_series(self, series_id: int) -> dict:
         """Fetch series data via the Goodreads XML API."""
-        await self._rate_limiter.acquire()
-        url = f"{XML_BASE}/series/show/{series_id}.xml?key={XML_KEY}"
-        response = await self._client.get(url)
-        response.raise_for_status()
+        text = await self._xml_get(f"/series/show/{series_id}.xml")
+        if text is None:
+            return {}
 
-        root = ET.fromstring(response.text)
+        root = ET.fromstring(text)
         series_el = root.find("series")
         if series_el is None:
             return {}
@@ -1095,14 +1131,86 @@ class GoodreadsClient:
     async def get_work(self, work_legacy_id: int, edition_id: Optional[int] = None) -> Optional[dict]:
         """Build a WorkResource for a work legacy id, or None if Goodreads has no such work.
 
-        There is no work-by-legacyId query, so one edition id is read from the work's
-        public editions page and hydrated. Work and book ids share one numeric space,
-        so the result is only accepted if the edition's work is the one asked for.
+        There is no work-by-legacyId query, so the work is built from its best book. The edition
+        the caller needs, such as one a user picked, names it: every book Goodreads returns carries
+        its work's best book. Without a usable edition, the best book is read from the work's
+        public editions page, which Goodreads has challenged since 2026-12 (issue #20). Work and
+        book ids share one numeric space, so a book is only used if its work is the one asked for.
         Upstream failures raise, so callers can tell them from a missing work.
 
-        edition_id is an edition the caller needs, such as one a user picked: it is
-        added when dedup_editions left it out, if it belongs to the work.
+        The edition is added when dedup_editions left it out, if it belongs to the work.
         """
+        requested: Optional[dict] = None
+        edition_failure: Optional[Exception] = None
+        # A Google Books edition's id is made up, and as a Goodreads id it names another book
+        if edition_id == google_books._synthetic_foreign_id(work_legacy_id):
+            edition_id = None
+        if edition_id:
+            try:
+                requested = await self._book_of_work(work_legacy_id, edition_id)
+            except (httpx.HTTPError, GoodreadsDataError, GoodreadsBlockedError) as exc:
+                logger.warning("work %s: couldn't fetch its edition %s: %s", work_legacy_id, edition_id, exc)
+                edition_failure = exc
+
+        if requested:
+            gql_book = requested
+            best_id = ((requested.get("work") or {}).get("bestBook") or {}).get("legacyId")
+            if not best_id:
+                try:
+                    best_id = await self._best_book_from_editions_page(work_legacy_id)
+                except (httpx.HTTPError, GoodreadsDataError, GoodreadsBlockedError) as exc:
+                    logger.warning("work %s: couldn't find its best book: %s", work_legacy_id, exc)
+            if best_id and best_id != requested.get("legacyId"):
+                # The work is named and credited after its best book, as from the editions page;
+                # without it, the requested edition, perhaps a translation, serves
+                try:
+                    gql_book = await self._book_of_work(work_legacy_id, best_id) or requested
+                except (httpx.HTTPError, GoodreadsDataError, GoodreadsBlockedError) as exc:
+                    logger.warning("work %s: couldn't fetch its best book %s: %s", work_legacy_id, best_id, exc)
+        else:
+            best_id = await self._best_book_from_editions_page(work_legacy_id)
+            if best_id is None:
+                return None
+            gql_book = await self._book_of_work(work_legacy_id, best_id)
+            if gql_book is None:
+                return None
+
+        work = gql_book.get("work") or {}
+        author = (gql_book.get("primaryContributorEdge") or {}).get("node") or {}
+        author_id = author.get("legacyId") or 0
+        inline = [e["node"] for e in (work.get("editions") or {}).get("edges", []) if e and e.get("node")]
+        editions = [map_book(gql_book, author_id)] + [map_book(e, author_id) for e in inline]
+        payload = map_work(gql_book, editions, author_id)
+        # As the work's own payload, its Series are what Readarr links the book through, so
+        # they need LinkItems, as in an author payload
+        payload["Series"] = _build_series({payload["ForeignId"]: payload})
+
+        if edition_id and edition_id not in {b["ForeignId"] for b in payload["Books"]}:
+            # Without the edition the caller needs it would read as not being one of the work's
+            if edition_failure:
+                raise edition_failure
+            if requested is None:
+                logger.warning("work %s: requested edition %s is not one of its editions", work_legacy_id, edition_id)
+            else:
+                added = map_book(requested, author_id)
+                payload["Books"].append(added)
+                payload["Authors"] = _work_authors(author_id, editions + [added], payload["Books"])
+
+        return payload
+
+    async def _book_of_work(self, work_legacy_id: int, legacy_id: int) -> Optional[dict]:
+        """The book node for legacy_id, or None if there is none or it belongs to another work."""
+        books = await self.batch_graphql([legacy_id])
+        if not books:
+            return None
+        found = (books[0].get("work") or {}).get("legacyId")
+        if found != work_legacy_id:
+            logger.warning("work %s: book %s belongs to work %s", work_legacy_id, legacy_id, found)
+            return None
+        return books[0]
+
+    async def _best_book_from_editions_page(self, work_legacy_id: int) -> Optional[int]:
+        """The work's best book from its public editions page, or None if there's no such work."""
         self.check_not_blocked("editions page")
         await self._rate_limiter.acquire()
         page = await self._client.get(
@@ -1114,42 +1222,16 @@ class GoodreadsClient:
             return None
         if page.status_code == 403:
             self.mark_blocked("editions page")
+        if _is_waf_challenge(page):
+            self.mark_blocked("editions page", "a WAF challenge")
         page.raise_for_status()
 
-        # Every editions page links the work's best book. Anything else, such as the empty
-        # 202 Goodreads sends as bot mitigation or a sign-in page, is a failure, not a missing work.
+        # Every editions page links the work's best book. Anything else, such as a sign-in page,
+        # is a failure, not a missing work.
         m = re.search(r"/book/show/(\d+)", page.text) if page.status_code == 200 else None
         if not m:
             raise GoodreadsDataError(f"Goodreads returned HTTP {page.status_code} without editions for work {work_legacy_id}")
-
-        books = await self.batch_graphql([int(m.group(1))])
-        if not books:
-            return None
-        gql_book = books[0]
-        work = gql_book.get("work") or {}
-        if work.get("legacyId") != work_legacy_id:
-            logger.warning("work %s: resolved to work %s", work_legacy_id, work.get("legacyId"))
-            return None
-
-        author = (gql_book.get("primaryContributorEdge") or {}).get("node") or {}
-        author_id = author.get("legacyId") or 0
-        inline = [e["node"] for e in (work.get("editions") or {}).get("edges", []) if e and e.get("node")]
-        editions = [map_book(gql_book, author_id)] + [map_book(e, author_id) for e in inline]
-        payload = map_work(gql_book, editions, author_id)
-        # As the work's own payload, its Series are what Readarr links the book through, so
-        # they need LinkItems, as in an author payload
-        payload["Series"] = _build_series({payload["ForeignId"]: payload})
-
-        if edition_id and edition_id not in {b["ForeignId"] for b in payload["Books"]}:
-            extra = await self.batch_graphql([edition_id])
-            if extra and (extra[0].get("work") or {}).get("legacyId") == work_legacy_id:
-                requested = map_book(extra[0], author_id)
-                payload["Books"].append(requested)
-                payload["Authors"] = _work_authors(author_id, editions + [requested], payload["Books"])
-            else:
-                logger.warning("work %s: requested edition %s is not one of its editions", work_legacy_id, edition_id)
-
-        return payload
+        return int(m.group(1))
 
     async def get_editions_page(
         self, work_kca: str, token: Optional[str]

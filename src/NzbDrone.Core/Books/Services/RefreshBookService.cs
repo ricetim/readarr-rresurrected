@@ -81,7 +81,7 @@ namespace NzbDrone.Core.Books
 
             try
             {
-                tuple = _bookInfo.GetBookInfo(book.ForeignBookId);
+                tuple = _bookInfo.GetBookInfo(book.ForeignBookId, EditionToLookUp(book));
             }
             catch (BookNotFoundException)
             {
@@ -108,6 +108,28 @@ namespace NzbDrone.Core.Books
                 Metadata = metadata,
                 Books = new List<Book> { newbook }
             };
+        }
+
+        // bookinfo finds a work from one of its editions: Goodreads has challenged the work's
+        // editions page, its only other way, since 2026-12 (issue #20)
+        private string EditionToLookUp(Book book)
+        {
+            var editions = book.Editions?.Value;
+
+            if (editions == null || !editions.Any())
+            {
+                return null;
+            }
+
+            var chosen = editions.FirstOrDefault(x => x.Monitored);
+
+            if (chosen == null)
+            {
+                var withFiles = (_mediaFileService.GetFilesByBook(book.Id) ?? new List<BookFile>()).Select(x => x.EditionId).ToHashSet();
+                chosen = editions.FirstOrDefault(x => withFiles.Contains(x.Id)) ?? editions.MaxBy(x => x.Ratings?.Popularity ?? 0);
+            }
+
+            return chosen?.ForeignEditionId;
         }
 
         protected override RemoteData GetRemoteData(Book local, List<Book> remote, Author data)
@@ -288,6 +310,9 @@ namespace NzbDrone.Core.Books
 
         protected override List<Edition> GetRemoteChildren(Book local, Book remote)
         {
+            // ProcessChildren sees only the local book
+            local.EditionsIncomplete = remote.EditionsIncomplete;
+
             return remote.Editions.Value.DistinctBy(m => m.ForeignEditionId).ToList();
         }
 
@@ -321,13 +346,24 @@ namespace NzbDrone.Core.Books
             // The metadata lists one edition per format and language, so the edition the user
             // monitors or added the book with, or one with files, is often missing from it.
             // Deleting it would swap the user's choice and leave its files unlinked.
+
+            // A metadata answer that lists only some of the editions, as Goodreads' XML API's does,
+            // can't choose among them: an edition it adds doesn't take over from the monitored one
+            if (entity.EditionsIncomplete && children.Deleted.Concat(children.UpToDate).Concat(children.Updated).Any(x => x.Monitored))
+            {
+                children.Added.ForEach(x => x.Monitored = false);
+            }
+
             if (!children.Deleted.Any())
             {
                 return;
             }
 
+            // Nor does such an answer say anything about the editions it leaves out: keep them all
             var editionsWithFiles = _mediaFileService.GetFilesByBook(entity.Id).Select(x => x.EditionId).ToHashSet();
-            var keep = children.Deleted.Where(x => x.Monitored || x.ManualAdd || editionsWithFiles.Contains(x.Id)).ToList();
+            var keep = entity.EditionsIncomplete
+                ? children.Deleted.ToList()
+                : children.Deleted.Where(x => x.Monitored || x.ManualAdd || editionsWithFiles.Contains(x.Id)).ToList();
 
             if (!keep.Any())
             {
